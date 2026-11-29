@@ -13,6 +13,19 @@ extends Node
 ##   Client -> server:
 ##     {"type":"hello","protocol":1,"player_id":"...","name":"..."}
 ##       đăng ký presence; server trả welcome + broadcast presence.
+##       Vong 109 (auth): them "auth_token":"..." (khong bat buoc).
+##       - Id chua co: dang ky moi, server cap token moi tra lai
+##         trong welcome; token kem theo (neu co) bi bo qua (chi
+##         server moi cap token).
+##       - Id da co + dang ONLINE o socket khac: token dung →
+##         {"type":"error","reason":"da-online"}; token sai /
+##         thieu → {"type":"error","reason":"auth-sai"}.
+##       - Id da co + dang OFFLINE (hoac cung socket hello lai):
+##         token dung thi vao thang (welcome khong cap token moi);
+##         token sai / thieu thi server XOAY token moi (claim lai
+##         id offline — token cu het hieu luc ngay, tra lai trong
+##         welcome). Khe ho con lai: ai cung claim lai duoc id
+##         dang offline (can login that de bit han — chua co).
 ##     {"type":"chat","text":"..."}  gửi chat (phải hello trước,
 ##       text 1..500 ký tự); server broadcast lại cho mọi người.
 ##     {"type":"bye"}  rời presence (đóng socket cũng rời).
@@ -203,7 +216,12 @@ extends Node
 ##     {"type":"chat","from_peer":N,"player_id":"...","name":"...",
 ##       "text":"...","at_ms":N}
 ##     {"type":"error","reason":"..."}  hello sai (protocol / thiếu
-##       player_id / server đầy) — không đăng ký.
+##       player_id / server đầy / auth-sai / da-online) — không
+##       đăng ký.
+##     {"type":"welcome",...,"auth_token":"..."}  chi co auth_token
+##       khi hello nay vua dang ky id moi (cap token lan dau);
+##       hello lai bang token dung thi khong cap lai (client giu
+##       token cu). Token rong = khong cap moi.
 ##     {"type":"trade_offer" | "trade_offered" | "trade_completed",
 ##       "trade_id":"...","from_player_id":"...","to_player_id":"...",
 ##       "give_item_id":"...","give_money":N,"want_item_id":"...",
@@ -250,8 +268,18 @@ extends Node
 ##     đảo, mức tiền lớn nhất trong GDD); mã món đồ tối đa 64 ký
 ##     tự; tối đa 1 đề nghị đang chờ cho mỗi người gửi; log giao
 ##     dịch đã chốt giữ 100 món gần nhất.
-##   - CHƯA có auth: player_id do client tự khai, chỉ dùng nội bộ
-##     cho tới khi server có auth. Server KHÔNG quyết tiền/đồ của
+##   - Auth (vong 109): player_id khong con tu khai tu do — id
+##     nao dang ky truoc thi chi chu id (nguoi giu token server
+##     cap luc hello dau) moi hello lai duoc KHI ID DANG ONLINE
+##     (token dung → "da-online", token sai / thieu → "auth-sai");
+##     id dang offline thi ai hello lai cung vao duoc (token sai /
+##     thieu thi server xoay token moi, token cu het hieu luc).
+##     Token chi la bang chung noi bo (game chua co tai khoan /
+##     mat khau) — khong phai auth manh (khong hash, khong het
+##     han); mat token thi hello lai khong token de server cap moi
+##     (client tu lam, xem PxbOnline). Khe ho con lai: claim id
+##     offline cua nguoi khac (can login that de bit han).
+##     Server KHÔNG quyết tiền/đồ của
 ##     ai ở đường trade — chat + presence chỉ là relay. Trade
 ##     (vòng 73): server validate + quyết toán từ sổ cái khi chấp
 ##     nhận (_settle_trade): bên nào đã đồng bộ thì trừ/chuyển
@@ -298,6 +326,13 @@ const MAX_PLAYERS := 64
 const MAX_NAME_LEN := 30
 # player_id tối đa 64 ký tự — PROVISIONAL.
 const MAX_PLAYER_ID_LEN := 64
+# Auth token (vong 109): 32 ky tu hex (16 byte ngau nhien) —
+# PROVISIONAL. Server cap 1 token / player_id luc hello dau tien
+# (khong token), client giu token de chung minh minh la chu id
+# o cac lan hello sau; token sai / thieu khi id da co → tu choi
+# "auth-sai". So token toi da = so nguoi co ledger
+# (LEDGER_MAX_PLAYERS = 256).
+const AUTH_TOKEN_LEN := 32
 # Chat tối đa 500 ký tự — PROVISIONAL.
 const MAX_CHAT_LEN := 500
 # Chat log giữ 100 tin gần nhất — PROVISIONAL.
@@ -420,6 +455,12 @@ var port: int = 0
 var running: bool = false
 ## peer_id (int) -> {peer_id, player_id, name, joined_at_ms}.
 var players: Dictionary = {}
+## Vong 109: so dang ky auth — player_id -> auth_token (32 ky tu
+## hex). Chi luu token (khong luu mat khau — game chua co tai
+## khoan); token la bang chung duy nhat "minh la chu id nay".
+## PERSIST qua restart (luu trong state file, xem save/load_state)
+## — doi token sau restart thi client cu khong vao lai duoc.
+var _auth_tokens: Dictionary = {}
 ## 100 tin chat gần nhất, mỗi tin như gói broadcast.
 var chat_log: Array = []
 ## Vong 108: so tin chat bi chan vi gui qua nhanh (chong spam).
@@ -600,6 +641,8 @@ func save_state() -> Dictionary:
 		"trade_pending": _trade_pending.duplicate(true),
 		"auction_pending": _auction_pending.duplicate(true),
 		"outbid_pending": _outbid_pending.duplicate(true),
+		# Vong 109: so dang ky auth (player_id -> token).
+		"auth_tokens": _auth_tokens.duplicate(true),
 	}
 	var text := JSON.stringify(state)
 	if text.is_empty():
@@ -768,6 +811,24 @@ func load_state() -> Dictionary:
 			var cleaned_op := _clean_outbid_pending((raw_opending as Dictionary)[pid])
 			if not cleaned_op.is_empty():
 				new_outbid_pending[String(pid)] = cleaned_op
+	# Vong 109: nap so dang ky auth — khoa cu khong co thi khoi
+	# dong sach (file v108 cu van nap duoc). Chi giu id hop le
+	# (rong / qua 64 ky tu thi bo) + token dung dinh dang 32 ky
+	# tu hex; token sai dinh dang / khong phai chuoi thi bo entry
+	# do (id do phai dang ky lai tu dau).
+	var new_auth := {}
+	var raw_auth: Variant = raw.get("auth_tokens", {})
+	if raw_auth is Dictionary:
+		for pid in (raw_auth as Dictionary).keys():
+			if new_auth.size() >= LEDGER_MAX_PLAYERS:
+				break
+			var pid_str := String(pid)
+			var tok_raw: Variant = (raw_auth as Dictionary)[pid]
+			if pid_str.is_empty() or pid_str.length() > MAX_PLAYER_ID_LEN:
+				continue
+			if not (tok_raw is String) or not _valid_auth_token(String(tok_raw)):
+				continue
+			new_auth[pid_str] = String(tok_raw)
 	_server_day_base = int(base_raw)
 	_server_day_started_ms = int(started_raw)
 	ledger = new_ledger
@@ -781,6 +842,7 @@ func load_state() -> Dictionary:
 	_trade_pending = new_pending
 	_auction_pending = new_auction_pending
 	_outbid_pending = new_outbid_pending
+	_auth_tokens = new_auth
 	_state_dirty = false
 	_state_last_save_ms = _now_ms()
 	return {"ok": true, "loaded": true, "path": path}
@@ -1229,6 +1291,7 @@ func start_server(p_port: int = DEFAULT_PORT) -> Dictionary:
 	shop_log = []
 	ledger = {}
 	holds = {}
+	_auth_tokens = {}
 	_server_day_base = 1
 	_server_day_started_ms = _now_ms()
 	_state_dirty = false
@@ -1331,6 +1394,8 @@ func data() -> Dictionary:
 		"shop_buy_count": shop_log.size(),
 		"shop_sell_count": _shop_sell_count(),
 		"holds_count": holds.size(),
+		# Vong 109: so id da dang ky auth (khong dem token).
+		"auth_registered": _auth_tokens.size(),
 		"server_day": server_day(),
 		"state_file": state_file(),
 		"state_dirty": _state_dirty,
@@ -1407,6 +1472,24 @@ func _handle_packet(from_peer: int, raw: PackedByteArray) -> void:
 			dropped_packets += 1
 
 
+# Vong 109: sinh token auth moi — 32 ky tu hex (16 byte ngau
+# nhien tu Crypto). Dung ca o server (cap token) va test.
+static func new_auth_token() -> String:
+	var crypto := Crypto.new()
+	return crypto.generate_random_bytes(AUTH_TOKEN_LEN / 2).hex_encode()
+
+
+# Vong 109: token hop le — dung 32 ky tu hex thuong (0-9a-f).
+static func _valid_auth_token(token: String) -> bool:
+	if token.length() != AUTH_TOKEN_LEN:
+		return false
+	for i in range(token.length()):
+		var c := token[i]
+		if not ((c >= "0" and c <= "9") or (c >= "a" and c <= "f")):
+			return false
+	return true
+
+
 func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 	var proto: Variant = msg.get("protocol", PROTOCOL_VERSION)
 	if (proto is int or proto is float) and int(proto) != PROTOCOL_VERSION:
@@ -1418,15 +1501,51 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 		_send_to(from_peer, {"type": "error", "reason": "thieu-player-id"})
 		dropped_packets += 1
 		return
+	# Vong 109: kiem tra day truoc khi cap token (khoi dang ky
+	# token cho nguoi khong vao duoc).
+	if players.size() >= MAX_PLAYERS and not players.has(from_peer):
+		_send_to(from_peer, {"type": "error", "reason": "server-day"})
+		dropped_packets += 1
+		return
+	# Vong 109 (auth): id da dang ky thi chi chu id (token dung)
+	# moi vao duoc KHI ID DANG ONLINE; id dang offline thi ai
+	# hello lai cung vao duoc (token sai / thieu thi server xoay
+	# token moi — token cu het hieu luc ngay). Id moi thi chi
+	# dang ky khi chua co (token kem theo — neu co — bi bo qua,
+	# chi server moi cap). Token cap / xoay moi tra lai trong
+	# welcome; hello lai bang token dung thi welcome de trong.
+	var token := String(msg.get("auth_token", "")).strip_edges()
+	var issued_token := ""
+	if _auth_tokens.has(player_id):
+		var stored := String(_auth_tokens[player_id])
+		var existing_peer := _find_peer_by_player_id(player_id)
+		if existing_peer != -1 and existing_peer != from_peer:
+			# Id dang co nguoi giu (online): khong cho ai khac vao.
+			if token != stored:
+				_send_to(from_peer, {"type": "error", "reason": "auth-sai"})
+			else:
+				_send_to(from_peer, {"type": "error", "reason": "da-online"})
+			dropped_packets += 1
+			return
+		if token != stored:
+			# Id offline + token sai / thieu: xoay token moi (claim
+			# lai id offline); token cu het hieu luc ngay.
+			issued_token = new_auth_token()
+			_auth_tokens[player_id] = issued_token
+			_mark_state_dirty()
+	else:
+		if _auth_tokens.size() >= LEDGER_MAX_PLAYERS:
+			_send_to(from_peer, {"type": "error", "reason": "server-day"})
+			dropped_packets += 1
+			return
+		issued_token = new_auth_token()
+		_auth_tokens[player_id] = issued_token
+		_mark_state_dirty()
 	var pname := String(msg.get("name", "")).strip_edges()
 	if pname.is_empty():
 		pname = "Người chơi"
 	if pname.length() > MAX_NAME_LEN:
 		pname = pname.substr(0, MAX_NAME_LEN)
-	if players.size() >= MAX_PLAYERS and not players.has(from_peer):
-		_send_to(from_peer, {"type": "error", "reason": "server-day"})
-		dropped_packets += 1
-		return
 	players[from_peer] = {
 		"peer_id": from_peer,
 		"player_id": player_id,
@@ -1435,7 +1554,8 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 	}
 	_send_to(from_peer, {"type": "welcome", "peer_id": from_peer,
 		"protocol": PROTOCOL_VERSION, "players": presence_list(),
-		"server_day": server_day(), "day_length_ms": maxi(day_length_ms, 1)})
+		"server_day": server_day(), "day_length_ms": maxi(day_length_ms, 1),
+		"auth_token": issued_token})
 	_broadcast({"type": "presence", "players": presence_list()})
 	_rebind_after_hello(from_peer, player_id)
 	peer_joined.emit(from_peer, player_id)

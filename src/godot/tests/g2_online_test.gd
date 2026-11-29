@@ -158,7 +158,10 @@ func _test_defaults_and_base_url() -> void:
 			"outbox": [], "sent_gift_keys": [], "last_balance": {},
 			"last_balance_at": 0,
 			"ws_url": "ws://localhost:8765", "ws_player_id": "",
-			"ws_display_name": "Người chơi", "ws_chat_log": []})
+			# Vong 109: token auth (rong = chua co).
+			"ws_auth_token": "",
+			"ws_display_name": "Người chơi", "ws_chat_log": [],
+			"ws_trades_completed": [], "ws_auction_log": []})
 
 
 func _test_health() -> void:

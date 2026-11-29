@@ -175,6 +175,14 @@ const PLAYER_ID_FILE := "user://pxb_player_id.txt"
 # Khoa localStorage tren web — du phong khi file user:// mat (chi
 # doc khi file khong co id hop le; chi ghi kem khi da co id).
 const PLAYER_ID_LS_KEY := "pxb_player_id"
+# Auth token WS (vong 109): server cap 32 ky tu hex luc hello dau
+# tien, client giu de chung minh minh la chu player_id o cac lan
+# hello sau. Luu rieng file user:// + localStorage, giong player_id
+# (Vong 93) — token mat thi hello lai khong token de server xoay
+# token moi (xem _clear_auth_token).
+const AUTH_TOKEN_FILE := "user://pxb_auth_token.txt"
+const AUTH_TOKEN_LS_KEY := "pxb_auth_token"
+const WS_AUTH_TOKEN_LEN := 32
 # Tiền bù tối đa trong 1 đề nghị đổi đồ qua WS — khớp server
 # (PxbServer.MAX_TRADE_MONEY_VND).
 const WS_MAX_TRADE_MONEY_VND := 100000000000
@@ -222,6 +230,12 @@ signal ws_chat_history_received(messages: Array)
 ## Phát khi server chặn 1 tin chat vì gửi quá nhanh (vòng 108 —
 ## giới hạn 5 tin / 10 giây); kèm số ms phải chờ trước khi gửi lại.
 signal ws_chat_rate_limited(retry_after_ms: int)
+## Phát khi server từ chối hello vì auth (vòng 109 — "auth-sai"
+## token sai/thiếu, "da-online" id đang online ở socket khác);
+## kèm lý do để Main báo toast. auth-sai thì client đã tự xóa
+## token (xem _clear_auth_token) trước khi phát — nối lại sẽ
+## được server xoay token mới, id giữ nguyên.
+signal ws_auth_failed(reason: String)
 ## Phát khi nhận 1 đề nghị đổi đồ (mình là người nhận).
 signal ws_trade_offer_received(offer: Dictionary)
 ## Phát khi đề nghị mình gửi đã tới server (có trade_id).
@@ -296,6 +310,10 @@ var ws_url: String = DEFAULT_WS_URL
 var ws_player_id: String = "" # rỗng → ensure_ws_player_id() khôi
 # phục từ kho bền (file user:// rồi localStorage web) rồi mới sinh
 # mới "pxb-<ms>-<rand>" 1 lần + ghi ngay vào kho bền (Vòng 93)
+# Token auth (vong 109): server cap luc hello dau, client giu de
+# chung minh minh la chu id o cac lan hello sau; rong = hello dau
+# tien (chua co token) hoac dang ky lai sau khi mat token.
+var ws_auth_token: String = ""
 var ws_display_name: String = "Người chơi"
 var ws_connected: bool = false # đã hello + nhận welcome chưa
 var ws_peer_id: int = 0 # peer_id server cấp trong welcome (0 = chưa có)
@@ -378,6 +396,8 @@ static func default_data() -> Dictionary:
 		"last_balance_at": 0,
 		"ws_url": DEFAULT_WS_URL,
 		"ws_player_id": "",
+		# Vong 109: token auth (rong = chua co — server cap o welcome).
+		"ws_auth_token": "",
 		"ws_display_name": "Người chơi",
 		"ws_chat_log": [],
 		"ws_trades_completed": [],
@@ -779,6 +799,98 @@ func ensure_ws_player_id() -> String:
 	return ws_player_id
 
 
+# --- Auth token WS (vong 109) — giong player_id (Vong 93) ---
+# Token hop le: dung 32 ky tu hex thuong (khop PxbServer).
+static func _valid_auth_token(token: String) -> bool:
+	if token.length() != WS_AUTH_TOKEN_LEN:
+		return false
+	for i in range(token.length()):
+		var c := token[i]
+		if not ((c >= "0" and c <= "9") or (c >= "a" and c <= "f")):
+			return false
+	return true
+
+
+# Doc token da luu trong file user:// (ve "" khi chua co / file ban).
+static func _load_auth_token_from_file() -> String:
+	if not FileAccess.file_exists(AUTH_TOKEN_FILE):
+		return ""
+	var text := FileAccess.get_file_as_string(AUTH_TOKEN_FILE).strip_edges()
+	return text if _valid_auth_token(text) else ""
+
+
+# Doc token da luu trong localStorage tren web (du phong khi file
+# user:// mat). Chi chay tren web — headless tra "" ngay.
+static func _load_auth_token_from_localstorage() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var val = JavaScriptBridge.eval(
+		"localStorage.getItem('%s')" % AUTH_TOKEN_LS_KEY)
+	if val is String:
+		var text := String(val).strip_edges()
+		if _valid_auth_token(text):
+			return text
+	return ""
+
+
+# Ghi token hien tai vao kho ben: file user:// luon + localStorage
+# tren web. Token rong thi khong ghi (tranh ghi de token hop le
+# bang rong — xoa token dung _clear_persisted_auth_token).
+func _save_persisted_auth_token() -> void:
+	if ws_auth_token.is_empty():
+		return
+	var file := FileAccess.open(AUTH_TOKEN_FILE, FileAccess.WRITE)
+	if file != null:
+		file.store_string(ws_auth_token)
+		file.close()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("localStorage.setItem('%s', %s)" % [
+			AUTH_TOKEN_LS_KEY, JSON.stringify(ws_auth_token)])
+
+
+# Xoa token khoi kho ben (file + localStorage web) — dung khi
+# token bi server tu choi (auth-sai): id cu khong vao lai duoc
+# nua, client se dang ky id moi (xem _reset_auth_identity).
+func _clear_persisted_auth_token() -> void:
+	if FileAccess.file_exists(AUTH_TOKEN_FILE):
+		DirAccess.remove_absolute(AUTH_TOKEN_FILE)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(
+			"localStorage.removeItem('%s')" % AUTH_TOKEN_LS_KEY)
+
+
+# Dam bao co token BEN (neu co): token trong bo nho hop le thi
+# dung lai y nguyen; chua co thi khoi phuc tu file user://, roi
+# localStorage (web); khong co o dau thi tra "" (khong tu sinh —
+# chi server moi cap token, o welcome). Goi o connect_ws().
+func ensure_ws_auth_token() -> String:
+	if _valid_auth_token(ws_auth_token):
+		_save_persisted_auth_token()
+		return ws_auth_token
+	var from_file := _load_auth_token_from_file()
+	if not from_file.is_empty():
+		ws_auth_token = from_file
+		_save_persisted_auth_token() # dong bo ca localStorage
+		return ws_auth_token
+	var from_ls := _load_auth_token_from_localstorage()
+	if not from_ls.is_empty():
+		ws_auth_token = from_ls
+		_save_persisted_auth_token() # khoi phuc ca file
+		return ws_auth_token
+	return ""
+
+
+# Mat token (server tra auth-sai): chi xoa token (bo nho + kho
+# ben), GIU NGUYEN player_id — lan noi sau hello khong token,
+# server xoay token moi cho id dang offline (xem PxbServer) nen
+# client tu hoi phuc duoc ma khong mat id / vi server. Khong dung
+# cho "da-online" (chi la id dang online o noi khac, token van
+# dung — giu nguyen id + token de noi lai sau).
+func _clear_auth_token() -> void:
+	ws_auth_token = ""
+	_clear_persisted_auth_token()
+
+
 # Nối tới server chat WS. url / player_id / tên rỗng thì dùng giá
 # trị đã lưu (mặc định ws://localhost:8765, id tự sinh, tên
 # "Người chơi"). Trả {ok:true, url, player_id} khi đã tạo socket
@@ -800,6 +912,9 @@ func connect_ws(url: String = "", player_id: String = "",
 	# Vong 93: khong sinh moi mu — khoi phuc id da luu truoc, chi
 	# sinh moi khi chua tung co (xem ensure_ws_player_id).
 	ws_player_id = ensure_ws_player_id()
+	# Vong 109: khoi phuc token (neu co) de hello kem theo; khong
+	# co thi rong — server cap moi o welcome lan hello dau.
+	ws_auth_token = ensure_ws_auth_token()
 	if not display_name.is_empty():
 		ws_display_name = display_name.strip_edges()
 	if ws_display_name.is_empty():
@@ -857,10 +972,17 @@ func poll_ws() -> void:
 				"protocol": WS_PROTOCOL_VERSION,
 				"player_id": ws_player_id,
 				"name": ws_display_name,
+				# Vong 109: kem token de server nhan ra chu id;
+				# rong = hello dau, server cap moi o welcome.
+				"auth_token": ws_auth_token,
 			}).to_utf8_buffer())
-		while ws_peer.get_available_packet_count() > 0:
+		while ws_peer != null and ws_peer.get_available_packet_count() > 0:
 			var raw: PackedByteArray = ws_peer.get_packet()
 			_handle_ws_packet(raw)
+		# Vong 109: vong lap tren phai kiem ws_peer != null — goi
+		# "error" trong _handle_ws_message goi disconnect_ws()
+		# (dat ws_peer = null) giua chung, khong kiem thi crash
+		# "get_available_packet_count on null" (r78 vong 109).
 		return
 	if status == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		# Nối thất bại (cổng đóng / server sập) hoặc mất kết nối
@@ -896,6 +1018,14 @@ func _handle_ws_message(msg: Dictionary) -> void:
 			ws_peer_id = int(msg.get("peer_id", 0))
 			var plist: Variant = msg.get("players", [])
 			ws_players = _clean_presence(plist)
+			# Vong 109: server cap token moi khi hello nay vua dang
+			# ky id moi — luu ngay vao bo nho + kho ben (file +
+			# localStorage web) de lan hello sau dung lai. Token
+			# la / rong / sai dinh dang thi bo qua (giu token cu).
+			var new_token := String(msg.get("auth_token", ""))
+			if _valid_auth_token(new_token):
+				ws_auth_token = new_token
+				_save_persisted_auth_token()
 			_set_ws_connected(true)
 			ws_presence_changed.emit(ws_players)
 			_apply_server_day(msg.get("server_day", 0))
@@ -1189,6 +1319,16 @@ func _handle_ws_message(msg: Dictionary) -> void:
 			ws_stall_hold_synced.emit(hack)
 		"error":
 			ws_last_error = String(msg.get("reason", "ws-loi-server"))
+			# Vong 109: server tu choi hello vi auth — bao Main
+			# bang signal rieng (truoc khi ngat). auth-sai thi
+			# token da mat hieu luc nen xoa token de lan noi sau
+			# server xoay token moi (id giu nguyen); da-online
+			# thi giu nguyen id + token de noi lai sau khi socket
+			# cu ngat.
+			if ws_last_error == "auth-sai":
+				_clear_auth_token()
+			if ws_last_error == "auth-sai" or ws_last_error == "da-online":
+				ws_auth_failed.emit(ws_last_error)
 			disconnect_ws()
 		_:
 			pass
@@ -2773,6 +2913,7 @@ func data() -> Dictionary:
 		"last_balance_at": last_balance_at,
 		"ws_url": ws_url,
 		"ws_player_id": ws_player_id,
+		"ws_auth_token": ws_auth_token,
 		"ws_display_name": ws_display_name,
 		"ws_chat_log": ws_chat_log.duplicate(true),
 		"ws_trades_completed": ws_trades_completed.duplicate(true),
@@ -2793,9 +2934,15 @@ func from_data(d: Dictionary) -> void:
 	# tai save cu; id se duoc khoi phuc / sinh moi o
 	# ensure_ws_player_id() luc noi.
 	var kept_id := ws_player_id
+	# Vong 109: giu token hien co khi save khong mang token hop le
+	# (save cu / dict rong) — giong id (Vong 93): xoa token o day
+	# la mat quyen vao id cu khi tai save cu.
+	var kept_token := ws_auth_token
 	if d.is_empty():
 		reset_state()
 		ws_player_id = kept_id
+		# Vong 109: dict rong cung khong xoa token (giong id).
+		ws_auth_token = kept_token
 		return
 	var raw_url: Variant = d.get("base_url", DEFAULT_BASE_URL)
 	if raw_url is String and not String(raw_url).is_empty():
@@ -2857,6 +3004,15 @@ func from_data(d: Dictionary) -> void:
 		# Save cu khong co truong nay / truong ban (rong / qua
 		# dai): GIU id hien co (kept_id) thay vi xoa ve "".
 		ws_player_id = kept_id
+	# Vong 109: token trong save la that thi dung + dong bo xuong
+	# kho ben ngay (giong id, Vong 93); save cu khong co truong
+	# nay / truong ban thi GIU token hien co (kept_token).
+	var raw_ws_token: Variant = d.get("ws_auth_token", "")
+	if raw_ws_token is String and _valid_auth_token(String(raw_ws_token)):
+		ws_auth_token = String(raw_ws_token)
+		_save_persisted_auth_token()
+	else:
+		ws_auth_token = kept_token
 	var raw_ws_name: Variant = d.get("ws_display_name", "Người chơi")
 	ws_display_name = String(raw_ws_name) if raw_ws_name is String \
 		and not String(raw_ws_name).is_empty() else "Người chơi"
@@ -2961,6 +3117,8 @@ func reset_state() -> bool:
 	last_balance_at = int(d["last_balance_at"])
 	ws_url = String(d["ws_url"])
 	ws_player_id = String(d["ws_player_id"])
+	# Vong 109: xoa ca token auth (ve "" = chua co).
+	ws_auth_token = String(d["ws_auth_token"])
 	ws_display_name = String(d["ws_display_name"])
 	ws_chat_log = []
 	ws_last_error = ""

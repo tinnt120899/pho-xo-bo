@@ -14321,3 +14321,155 @@ cancel: người gửi không nhận được `trade_declined` /
    người offline + giới hạn tốc độ chat (V108).
 3. Polish G4 §1.4 còn lại: không còn mục nào — chọn đội/vũ khí/thành
    viên + zoom + overview + chat rate-limit đều xong.
+
+## 130. Vòng 109 — auth player_id, server cấp token (29/11 ~17:45–)
+
+### 130.1 Thiết kế — token 32 ký tự hex, 1 id chỉ online 1 socket
+
+- Server (`src/godot/server/pxb_server.gd`): hằng mới
+  `AUTH_TOKEN_LEN := 32`; token = 16 byte ngẫu nhiên
+  (`Crypto.generate_random_bytes(16).hex_encode()`, chỉ 0-9a-f
+  thường), validator `_valid_auth_token` chỉ chấp nhận đúng 32 ký
+  tự hex thường. Registry `_auth_tokens` (player_id → token),
+  persist trong state file JSON key `auth_tokens` (load có cleaner:
+  bỏ id rỗng/quá 64 ký tự, token sai định dạng; cap
+  `LEDGER_MAX_PLAYERS` = 256; file cũ không có key vẫn nạp được).
+  `data()` thêm `auth_registered`. Reset ở `start_server`;
+  `stop_server` không xóa (theo mẫu ledger/holds).
+- Luật xử lý `hello` (theo player_id):
+  - Id chưa có: đăng ký mới, cấp token mới trong welcome; token
+    kèm theo (nếu có) bị bỏ qua.
+  - Id đã có + ĐANG ONLINE ở socket khác: token đúng → error
+    `da-online`; token sai/thiếu → error `auth-sai`.
+  - Id đã có + ĐANG OFFLINE (hoặc cùng socket hello lại): token
+    đúng → vào thẳng, welcome không cấp token mới; token sai/thiếu
+    → server XOAY token mới (token cũ hết hiệu lực ngay), trả
+    trong welcome.
+  - Kiểm tra server đầy (`MAX_PLAYERS` = 64) đặt TRƯỚC khi cấp
+    token để không đăng ký token cho người không vào được.
+- Khe hở còn lại (ghi rõ trong comment code): ai cũng claim lại
+  được id đang offline — cần login thật để bịt hẳn; auth hiện tại
+  chỉ chống mạo danh lúc đang online + chống đoán token. Token
+  không hash, không hết hạn.
+- Client (`src/godot/scripts/pxb_online.gd`): `ws_auth_token`,
+  const `AUTH_TOKEN_FILE := "user://pxb_auth_token.txt"` +
+  `AUTH_TOKEN_LS_KEY := "pxb_auth_token"`,
+  `WS_AUTH_TOKEN_LEN := 32`; signal mới `ws_auth_failed(reason)`;
+  helper `_valid_auth_token` / `_load/_save/_clear_persisted_auth_token`
+  / `ensure_ws_auth_token()` (chỉ khôi phục, không tự sinh — chỉ
+  server cấp); hello kèm `auth_token`; welcome có token hợp lệ thì
+  lưu ngay vào bộ nhớ + file + localStorage; `data()`/`from_data()`/
+  `default_data()`/`reset_state()` đều có `ws_auth_token`
+  (from_data giữ token cũ khi save bẩn/rỗng, kể cả nhánh return
+  sớm `from_data({})` vốn chỉ khôi phục id mà quên token).
+- Client khi `auth-sai`: chỉ xóa token, GIỮ NGUYÊN player_id
+  (hàm `_clear_auth_token`); lần nối sau hello không token để server
+  xoay token mới, không mất id/ví server. `da-online`: giữ nguyên
+  id + token.
+- Main (`main.gd`): nối `online.ws_auth_failed` →
+  `_on_ws_auth_failed` (auth-sai → toast "Xác thực thất bại — hãy
+  nối lại chat."; da-online → "Tài khoản này đang online ở nơi khác.").
+- Sửa lỗi crash tìm ra nhờ auth (r78): `poll_ws` — gói `error`
+  gọi `disconnect_ws()` (đặt `ws_peer = null`) giữa vòng lặp đọc
+  gói, vòng lặp gọi tiếp `get_available_packet_count()` trên null
+  → SCRIPT ERROR. Đã thêm guard `ws_peer != null` trong điều kiện
+  vòng lặp. Lỗi này có từ trước nhưng chưa từng bị kích hoạt vì
+  gói error hiếm gặp.
+
+### 130.2 Test mới + hồi quy
+
+- Test mới `tests/g4_r109_server_auth_test.gd`: **64/64 PASS**
+  (socket thật loopback, cổng 18767, state file
+  `/tmp/pxb_r109_state.json`): unit (hằng, sinh token, validator,
+  client lưu token, data round-trip, auth-sai giữ id + xóa token +
+  file, da-online giữ id + token) + phase socket (đăng ký + cấp
+  token; 2 hello giả mạo khi A online → auth-sai; id mới kèm token
+  tự chế vẫn đăng ký được với token mới; token đúng khi A online →
+  da-online; ngắt rồi nối lại bằng token cũ → welcome không cấp
+  token mới + chat được; save + chêm entry bẩn vào state file +
+  restart → chỉ giữ 3 id hợp lệ; D hello không token khi A offline
+  → xoay token mới; E hello bằng token cũ → auth-sai; F hello
+  bằng token mới → welcome không cấp token mới; E hello token sai
+  vào id đang online → auth-sai).
+- Hồi quy lần 1: **5012 passes, 20 fails, 18 suite fail** — toàn
+  WS/online, do thiết kế nghiêm ngặt ban đầu (hello lại cùng id
+  bằng socket thô không kèm token → `auth-sai`). Đã đổi sang thiết
+  kế khoan dung (xoay token khi id offline) như §130.1; riêng r75
+  chạy riêng pass 45/45 (không phải lỗi code của nó). Trong lúc
+  hồi quy lần 1 đang chạy, agent chạy song song scene + export +
+  HTTP server (CPU VM chỉ 1.5 core chia sẻ) — không kết luận được
+  phần nào của fail do tranh CPU, nhưng pattern fail (toàn WS,
+  đúng 1 fail/suite, đúng cơ chế auth) cho thấy nguyên nhân chính
+  là thiết kế auth.
+- Sau khi đổi thiết kế: 16/18 suite hồi phục ngay; còn 2 suite:
+  - `g2_online_test` 90/91 — test kỳ vọng `default_data()` cũ
+    (thiếu key `ws_auth_token` mới): đã cập nhật test → 91/91.
+  - `g4_r78_owned_ledger_test` 38/39 — (a) crash `poll_ws` trên
+    (§130.1); (b) client D "máy mới, cùng player_id" hello trong
+    khi Main đang online → `auth-sai` là đúng luật (1 id chỉ
+    online 1 socket): đã viết lại phase 4 — Main ngắt → D vào
+    bằng token của Main (khôi phục từ save) → D sync → D ngắt →
+    Main nối lại bằng chính token đó → 57/57 (tăng 4 check).
+- Bài học test (đã sửa trong test r109): **luôn reset `_step = 0`
+  khi chuyển `_phase`** — phase 4 kết thúc ở `_step = 3` mà không
+  reset làm phase 5 chạy luôn bước 3, bỏ qua bước xoay token
+  (fail 60/61, đã debug bằng print tạm rồi gỡ trước khi push).
+- Hồi quy đầy đủ lần 2 **5911 check, 0 FAIL** (lần sạch thứ 28;
+  log `hidden_files/regression-2026-11-29-1745-v109.log`) — tăng
+  68 so với V108 (r109 64 + r78 4).
+- `--check-only` 6 file (pxb_server, pxb_online, main, test r109,
+  test r78, test g2_online) exit 0; scene Main 120 frame exit 0,
+  không ERROR/warning.
+
+### 130.3 Export — pck mới `fc807129`
+
+- Export web exit 0: pck **28.240.624 byte, SHA `fc807129…`**
+  (V108 `60930b17`, +17.932 byte), wasm không đổi `fc74679e…`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8210).
+- Không browser-verify (thay đổi server-side + toast 2 dòng theo
+  mẫu có sẵn — tiền lệ V100–V103: test headless đã dùng socket +
+  server thật).
+
+### 130.4 Push main V109 — CHƯA XONG (đang đẩy)
+
+- Sync-base verify ở vòng này (head live `36a8e4a6a69cffa1cf3e15425fc9f10d938583b3`
+  khớp sync record, không writer khác): `pxb_server.gd` — remote =
+  V103, local = remote +136 dòng (đúng chỉ phần V109);
+  `pxb_online.gd` — remote = V103, local = remote +160 dòng (auth
+  + guard `poll_ws`); `main.gd` — remote = V107, local = remote
+  +15 dòng (connect + handler + 2 toast); test r109 + `.uid` vắng
+  mặt trên remote (mới hoàn toàn, search_code 0 kết quả); test r78
+  + `.uid` cũng vắng mặt trên remote (chưa từng được push — không
+  có entry trong sync record; search_code chỉ match 1 dòng nhắc
+  tên trong roles-qc.md) nên đẩy như file mới; `g2_online_test.gd`
+  — remote là bản cũ, local = remote +5 dòng (2 key
+  `ws_trades_completed`/`ws_auction_log` từ các vòng trước chưa
+  từng được push + 1 key `ws_auth_token` V109); `docs/roles-qc.md`
+  — remote = head, local = remote +4 dòng (mục V109);
+  `docs/godot-g4.md` — remote = head (commit 36a8e4a6 đẩy đúng 2
+  file docs, không commit main nào sau đó; fetch trực tiếp bị chặn
+  do file 934KB vượt response guard, verify bằng head commit +
+  diff roles-qc.md + edit V109 chỉ nối thêm §130).
+- Deploy: **chủ đã duyệt deploy V108 ngày 29/11 ('đẩy tiếp')** —
+  deploy pck `60930b17` đang chờ thẻ duyệt GitHub, live chưa kiểm
+  lại trên bản mới (ghi từ MEMORY.md 29/11). Pck V109 `fc807129`
+  KHÔNG tự deploy trong vòng này: phê duyệt trên là cho bản V108,
+  deploy V108 đang chạy; bản V109 deploy sau khi V108 lên live
+  hoặc khi chủ nói 'đẩy tiếp' cho bản mới. Live vẫn r41 pck
+  `5f2a052f`; local đã tới r109 (lệch 68 vòng).
+
+### 130.5 Việc tiếp theo — Vòng 110
+
+1. Deploy: chủ đã duyệt deploy V108 ngày 29/11 ('đẩy tiếp') — deploy
+   pck `60930b17` đang chờ thẻ duyệt GitHub, live chưa kiểm lại trên
+   bản mới. Pck V109 `fc807129` KHÔNG tự deploy: phê duyệt trên là
+   cho bản V108, deploy V108 đang chạy; bản V109 deploy sau khi V108
+   lên live hoặc khi chủ nói 'đẩy tiếp' cho bản mới. Live vẫn r41
+   pck `5f2a052f`; local đã tới r109 (lệch 68 vòng).
+2. G4 online thật: còn lại là **quyết dùng Godot headless dedicated
+   server thay .NET hay chờ máy có dotnet** (xem
+   `docs/opensource-engine.md` §3.4). Server Godot nay đã đủ
+   trade/auction/shop/chat/persistence + 4 đường giao lại cho người
+   offline + giới hạn tốc độ chat (V108) + auth player_id (V109).
+3. Polish G4 §1.4 còn lại: không còn mục nào — chọn đội/vũ khí/thành
+   viên + zoom + overview + chat rate-limit + auth đều xong.

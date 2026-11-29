@@ -367,6 +367,8 @@ func _create_systems() -> void:
 	online.ws_auction_outbid.connect(_on_ws_auction_outbid)
 	# Vong 108: server chan chat vi gui qua nhanh — bao bang toast.
 	online.ws_chat_rate_limited.connect(_on_ws_chat_rate_limited)
+	# Vong 109: server tu choi hello vi auth — bao bang toast.
+	online.ws_auth_failed.connect(_on_ws_auth_failed)
 	online.ws_auction_list.connect(_on_ws_auction_list)
 	online.ws_auction_cancelled.connect(_on_ws_auction_cancelled)
 	online.ws_auction_error.connect(_on_ws_auction_error)
@@ -3405,6 +3407,19 @@ func _on_ws_auction_outbid(auction: Dictionary, old_bid: int, old_bidder_player_
 func _on_ws_chat_rate_limited(retry_after_ms: int) -> void:
 	var secs := maxi((retry_after_ms + 999) / 1000, 1)
 	show_toast("Bạn đang gửi quá nhanh — chờ %d giây rồi gửi lại." % secs)
+
+
+# Vong 109: server tu choi hello vi auth — auth-sai thi client
+# da tu xoa token (lan noi sau server xoay token moi, id giu
+# nguyen); da-online thi id dang online o noi khac, cho socket
+# cu ngat roi noi lai.
+func _on_ws_auth_failed(reason: String) -> void:
+	if reason == "auth-sai":
+		show_toast("Xác thực thất bại — hãy nối lại chat.")
+	elif reason == "da-online":
+		show_toast("Tài khoản này đang online ở nơi khác.")
+	else:
+		show_toast("Không vào được phòng chat (%s)." % reason)
 
 
 func _on_ws_auction_list(_auctions: Array) -> void:
