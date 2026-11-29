@@ -14559,9 +14559,9 @@ cancel: người gửi không nhận được `trade_declined` /
   HTTP 200 đủ 6 file (cổng 8211).
 - Không browser-verify (thay đổi server-side + docs — tiền lệ V100–V103).
 
-### 131.4 Push main V110 — __PUSH_STATUS__
+### 131.4 Push main V110 — XONG
 
-- __PUSH_DETAIL__
+- Push — XONG: 8 file commit `af4fb941d28631beceeb9a3d816676756cf017dc` (thành công ngay lần 1; đã verify bằng `list_commits`, sync record đã ghi — 493 entries).
 - Deploy: **V108 ĐÃ LIVE 29/11 19:17** (chủ duyệt 'đẩy tiếp' 18:17;
   kiểm tươi `versions.json` lúc ~19:45 pin pck `60930b17`); pck V110
   `40c32f49` KHÔNG tự deploy trong vòng này (phê duyệt 'đẩy tiếp' là
