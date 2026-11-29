@@ -14290,10 +14290,23 @@ cancel: người gửi không nhận được `trade_declined` /
   mẫu có sẵn — tiền lệ V100–V103: test headless đã dùng socket +
   server thật).
 
-### 129.4 Push main V108 — __PUSH_STATUS__
+### 129.4 Push main V108 — XONG
 
-- Sync-base verify (__SYNCBASE__).
-- Push __PUSH_DETAIL__.
+- Sync-base verify ở vòng này (head live `6d6a46d86770` khớp sync
+  record, không writer khác): `pxb_server.gd` — remote = V103,
+  local = remote +42/−0 (đúng chỉ phần V108); `pxb_online.gd` —
+  remote = V103, local = remote +11/−0 (signal + case);
+  `main.gd` — remote = V107, local = remote +9/−0 (connect +
+  handler); test r108 + `.uid` vắng mặt trên remote (mới hoàn
+  toàn, search_code 0 kết quả); `docs/godot-g4.md` +
+  `docs/roles-qc.md` — local = remote + §129 / mục V108.
+- Push — XONG: 7 file commit
+  `409bd79070b8db3ab6f0dcc123246c9974a75f85` (2 lần gọi push-files
+  bị gián đoạn do service restart rồi thành công lần 3 — đã kiểm
+  head sau mỗi lần vẫn `6d6a46d86770` nên không commit trùng;
+  thẻ duyệt đã duyệt; đã verify bằng `list_commits`, sync record
+  đã ghi — 477 entries). Docs đính chính §129.4 này thành "XONG"
+  + SHA thật rồi đẩy lần 2 trong cùng vòng (xem sync record).
 - Deploy pck `60930b17` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
   'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r108 (lệch 67 vòng).
 
