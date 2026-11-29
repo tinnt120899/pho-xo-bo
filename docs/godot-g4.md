@@ -14322,6 +14322,24 @@ cancel: người gửi không nhận được `trade_declined` /
 3. Polish G4 §1.4 còn lại: không còn mục nào — chọn đội/vũ khí/thành
    viên + zoom + overview + chat rate-limit đều xong.
 
+### 129.6 Deploy gh-pages V108 — XONG (29/11 19:13+07, sau lệnh 'đẩy tiếp' 18:17)
+
+- Chủ nói 'đẩy tiếp' 29/11 18:17 → deploy pck `60930b17` (28.222.692 byte)
+  lên gh-pages: 12 lot (11 batch chunk + final), commit gh-pages cuối
+  `7355821aac16` (versions.json + index.html). Main head `36a8e4a6a69c`
+  (V108 đã có sẵn, không cần push main).
+- Trục trặc giữa chừng: lần chạy 1 dừng ở lot 2 — thẻ duyệt lot 2 hết hạn
+  sau 30 phút không ai bấm (quyết định 'Timed out' 11:50:23 UTC), script
+  timeout 1200s, EXIT=2; lot 2 chưa lên (part-020.txt 404). Chạy lại từ
+  lot 2 sau khi thẻ hết hạn; từ lot 2→12 duyệt nhanh (~15 phút).
+- Verify live 29/11 19:17+07: `versions.json` pin `pck 60930b17`,
+  `wasm fc74679e`, `img title_bg.png 739e0a57`; ráp lại đủ 210/210 chunk
+  pck từ live → SHA `60930b1772907a45f72b52c1d5ffb281d5284071811d5c578d0f6d3ef26c8709`
+  khớp byte với build local; img title_bg 10/10 chunk khớp `739e0a57…`;
+  `index.html` live đã trỏ chunk mới. Live từ r41 → r108 (lệch 67 vòng
+  đã đóng). Sync record 492 entries (gh-pages 268).
+- Chưa làm: kiểm tra trình duyệt live trên bản mới (parent làm sau).
+
 ## 130. Vòng 109 — auth player_id, server cấp token (29/11 ~17:45–)
 
 ### 130.1 Thiết kế — token 32 ký tự hex, 1 id chỉ online 1 socket
@@ -14480,3 +14498,81 @@ cancel: người gửi không nhận được `trade_declined` /
    offline + giới hạn tốc độ chat (V108) + auth player_id (V109).
 3. Polish G4 §1.4 còn lại: không còn mục nào — chọn đội/vũ khí/thành
    viên + zoom + overview + chat rate-limit + auth đều xong.
+
+## 131. Vòng 110 — đóng gói vận hành server Godot dedicated (29/11 ~19:00–)
+
+### 131.1 Việc làm — launcher + README + test E2E
+
+- **Quyết server đã có từ §12.5 (20/11, Bậc 1)** — Godot headless dedicated
+  server là đường chính, .NET chỉ giữ làm tham chiếu — nhưng tới V109 vẫn
+  chưa có cách chạy server cho vận hành thật (chỉ có lệnh godot thô trong
+  `server_main.gd` + chạy tay trong test). Vòng này đóng gói thành đường
+  chạy được, chốt mục 2 của §130.5.
+- `tools/godot/run_server.sh` (mới, 7,5 KB, `bash -n` OK): `--port` (mặc
+  định 8765, kiểm tra 1..65535), `--data-dir` (mặc định
+  `~/.local/share/pho-xo-bo-server`), `--state-file` (mặc định
+  `$DATA_DIR/pxb_server_state.json`), `--daemon` (chạy nền + vòng lặp
+  khởi động lại tối đa 5 lần khi crash, nghỉ 2s, dừng sạch exit 0 thì
+  không khởi động lại), `--stop`/`--status`/`--restart`, `--max-restarts`.
+  Bảo vệ: từ chối chạy khi cổng đã có người nghe (kiểm bằng `ss`, dự
+  phòng `/dev/tcp`); pid vòng lặp ở `server.pid`, pid child Godot ở
+  `server.child.pid`; log vào/ra/chat + lần khởi động lại ở `server.log`.
+- `src/godot/server/README.md` (mới): chạy dev/foreground + production
+  daemon, bảng file data dir, giao thức JSON v1 trỏ về `pxb_server.gd`,
+  client nối qua `wss://` (cần reverse proxy TLS — server chỉ nghe
+  `ws://` thuần), sao lưu/khôi phục state file, sự cố thường gặp
+  (cổng bị chiếm / daemon chết sớm / `auth-sai` / state bẩn).
+- `src/godot/tests/g4_r110_server_launcher_test.gd` (mới): probe E2E
+  theo mẫu `g4_online_server_probe.gd` — hello không token → welcome
+  (protocol 1, `auth_token` 32 hex, players chứa id mình) → chat echo
+  đúng nội dung + đúng id → `day_sync` trả `server_day >= 1` → bye.
+  **Lỗi tìm ra khi viết test: `_process` trả `true` là thoát main loop**
+  (kế thừa `MainLoop`) — bản đầu trả `true` cuối hàm nên thoát ngay
+  frame 1, exit 0 giả, không in gì, server không nhận client nào; đã
+  sửa: chỉ trả `true` sau `_finish()`, còn lại trả `false`.
+- `tools/godot/run_regression.sh`: thêm khối probe r110 sau probe cũ —
+  khởi daemon bằng launcher (cổng 18766, data `/tmp/pxb_r110_data`),
+  chạy test, dừng bằng `--stop`; đếm như 1 suite.
+- `docs/opensource-engine.md`: sửa 2 chỗ còn ghi "có thể là … hoặc giữ
+  .NET 8" (§1.1 Online + bảng §4 hàng G4) thành đã quyết Godot dedicated
+  server + launcher V110.
+
+### 131.2 Test mới + hồi quy
+
+- Test mới `g4_r110_server_launcher_test.gd`: **6/6 PASS** ("R110 OK",
+  cổng 18766, state `/tmp/pxb_r110_data/pxb_server_state.json`): log
+  server thật ghi `+ peer … (r110-launcher)`, `chat [R110]
+  r110-xin-chao`, `- peer …`; token `42c745d1d865553d9d63f328e7b96528`
+  đã persist trong state file (`auth_tokens["r110-launcher"]`).
+- Launcher verify tay (cùng cổng/data dir): `--daemon` exit 0 + log
+  `listening ws://0.0.0.0:18766 protocol=1`; `--status` exit 0 khi chạy,
+  exit 1 sau `--stop`; chạy daemon lần 2 bị chặn exit 2 (port guard);
+  `--restart` dừng rồi chạy lại đúng (pid mới, test lại 6/6);
+  `--stop` dừng hẳn, `ss` không còn cổng 18766.
+- Hồi quy đầy đủ 118/118 suite OK, 0 FAIL (lần sạch thứ 29; 5.130 check đếm được từ log + 3 suite chẩn đoán không đếm check + probe) (log hidden_files/regression-2026-11-29-1845-v110.log).
+- `--check-only` test r110 exit 0; scene Main 120 frame exit 0, không ERROR/warning.
+
+### 131.3 Export — pck mới `40c32f49`
+
+- Export web exit 0: pck 28.244.980 byte, SHA `40c32f49` (V109
+  `fc807129`), wasm không đổi `fc74679e`, `GODOT_THREADS_ENABLED = false`;
+  HTTP 200 đủ 6 file (cổng 8211).
+- Không browser-verify (thay đổi server-side + docs — tiền lệ V100–V103).
+
+### 131.4 Push main V110 — __PUSH_STATUS__
+
+- __PUSH_DETAIL__
+- Deploy: **V108 ĐÃ LIVE 29/11 19:17** (chủ duyệt 'đẩy tiếp' 18:17;
+  kiểm tươi `versions.json` lúc ~19:45 pin pck `60930b17`); pck V110
+  `40c32f49` KHÔNG tự deploy trong vòng này (phê duyệt 'đẩy tiếp' là
+  cho bản V108) — deploy sau khi chủ nói 'đẩy tiếp' cho bản mới.
+  Live nay là V108; local đã tới r110 (lệch 2 vòng so với live).
+
+### 131.5 Việc tiếp theo — Vòng 111
+
+1. Deploy: V108 đã LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
+   deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới.
+2. G4 online thật: còn lại là **login thật để bịt khe hở claim lại id
+   đang offline** (V109 §130.1) + VPS/TLS cho `wss://` (launcher +
+   README đã ghi rõ server chỉ nghe `ws://` thuần).
+3. Polish G4 §1.4: không còn mục nào.

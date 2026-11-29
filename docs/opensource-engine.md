@@ -58,10 +58,11 @@ Maker EULA 10/11/2026.
 - **Online:** có sẵn trong engine — `ENetMultiplayerPeer` (UDP, native),
   `WebSocketMultiplayerPeer` (bắt buộc cho web export, vì trình duyệt
   không mở được socket UDP thô), `WebRTCMultiplayerPeer`, cùng API
-  `MultiplayerSpawner` / `MultiplayerSynchronizer` / `@rpc`. Server có
-  thể là Godot headless dedicated server, hoặc giữ server .NET 8 đã có
-  (`src/server/`, `EconomyLedger.cs`) và cho client Godot gọi qua
-  WebSocket — không bắt buộc viết lại server.
+  `MultiplayerSpawner` / `MultiplayerSynchronizer` / `@rpc`. Server **là
+  Godot headless dedicated server** (`src/godot/server/pxb_server.gd`, chạy
+  bằng launcher `tools/godot/run_server.sh` — quyết Bậc 1 §3.4 mục 4, đóng
+  gói vận hành vòng 110); server .NET 8 đã có (`src/server/`,
+  `EconomyLedger.cs`) chỉ giữ làm tham chiếu, không phải đường chính.
 - **Cộng đồng:** lớn nhất trong các ứng viên (hàng chục nghìn star,
   docs chính thức đầy đủ, forum/Discord sôi động, nhiều tutorial
   multiplayer + isometric). Không lo engine chết.
@@ -195,7 +196,7 @@ kém hay.
 | **G1 — Slice parity (Map001–002)** | Port Map001 Xóm Trọ Cũ + Map002 Chợ Đầu Mối: TileSet isometric 64×32 từ atlas PNG hiện có, TileMapLayer 12×9 (port data từ `Map001.json`/`Map002.json` bằng script, không gõ tay); player di chuyển lưới WASD/chạm; NPC cô Tư/chị Lệ/anh Hải (dialogue); hotspot nhặt 1 lần/ngày đúng khung | Chơi được slice như bản MV hiện tại, kiểm tra bằng play-test trên trình duyệt |
 | **G2 — Hệ lõi** | Port 17 plugin PXB → GDScript autoload theo thứ tự: `PXB_Balance` → `Stats` → `Time` (30 phút/ngày, 3 khung) → `Jobs` → `Inventory`/`Crafting` → `Economy` (lãi 0,5%, phí 5%, 4 hành vi cấm) → `Education` (5 bậc) → `Social` → `Titles`/`Story` (5 chương) → `PhoneHub` (CanvasLayer, 9 tab) → `MarketBattle` (luật chờ chủ duyệt) → `Online`/`SaveCloud` | Mỗi hệ có test GDScript chạy headless (`godot --headless --test` / Gut), số khớp `GameBalance.cs` |
 | **G3 — Đủ 18 khu** | Port Map003–018 (Map003–014 đã có data MV, Map015–018 viết mới); đồ thị transfer nối như MV; NPC + hotspot + quest từng khu; Công Viên An Bình + Chợ Đêm mở theo điều kiện | Đồ thị 18 map thông nhau, kiểm tra tĩnh như `check_static.py` hiện tại |
-| **G4 — Online + release** | WebSocket client ↔ server (giữ .NET 8 hoặc Godot dedicated server); save cloud; deploy `gh-pages` root = build Godot; tắt dần bản MV khi Godot parity 100% | Link `tinnt120899.github.io/pho-xo-bo/` chạy bản Godot, chơi được trên PC + mobile |
+| **G4 — Online + release** | WebSocket client ↔ Godot headless dedicated server (launcher `tools/godot/run_server.sh`, vòng 110); save cloud; deploy `gh-pages` root = build Godot; tắt dần bản MV khi Godot parity 100% | Link `tinnt120899.github.io/pho-xo-bo/` chạy bản Godot, chơi được trên PC + mobile |
 
 ## 5. Phương án dự phòng — nếu không chuyển Godot
 
