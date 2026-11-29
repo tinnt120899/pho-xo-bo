@@ -14430,7 +14430,7 @@ cancel: người gửi không nhận được `trade_declined` /
   mẫu có sẵn — tiền lệ V100–V103: test headless đã dùng socket +
   server thật).
 
-### 130.4 Push main V109 — CHƯA XONG (đang đẩy)
+### 130.4 Push main V109 — XONG
 
 - Sync-base verify ở vòng này (head live `36a8e4a6a69cffa1cf3e15425fc9f10d938583b3`
   khớp sync record, không writer khác): `pxb_server.gd` — remote =
@@ -14450,6 +14450,13 @@ cancel: người gửi không nhận được `trade_declined` /
   file docs, không commit main nào sau đó; fetch trực tiếp bị chặn
   do file 934KB vượt response guard, verify bằng head commit +
   diff roles-qc.md + edit V109 chỉ nối thêm §130).
+- Push — XONG: 10 file commit
+  `4efb657922d2f5954c11c9749c6b26fd30114953` (thành công ngay lần
+  1, không bị gián đoạn; đã verify bằng `list_commits`, sync record
+  đã ghi — 488 entries, gồm 6 entry gh-pages pck V108 của deploy
+  đang chạy xen vào giữa lúc verify và lúc ghi). Docs đính chính
+  §130.4 này thành "XONG" + SHA thật rồi đẩy lần 2 trong cùng vòng
+  (xem sync record).
 - Deploy: **chủ đã duyệt deploy V108 ngày 29/11 ('đẩy tiếp')** —
   deploy pck `60930b17` đang chờ thẻ duyệt GitHub, live chưa kiểm
   lại trên bản mới (ghi từ MEMORY.md 29/11). Pck V109 `fc807129`
