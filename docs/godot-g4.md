@@ -14198,7 +14198,7 @@ cancel: người gửi không nhận được `trade_declined` /
   lại 9/9. Ảnh màn chuẩn bị: 2 hàng nút thành viên/slot hiện đúng
   (✓ Bạn Thân, Cô Tư "(đã chọn)", 6 nút khóa "(C2)"–"(C5)" xám).
 
-### 128.6 Push main V107 — CHUẨN BỊ XONG, CHẠY Ở VÒNG NÀY
+### 128.6 Push main V107 — XONG ở vòng này
 
 - Sync-base verify ở vòng này (head live vẫn `ad8886e21f17c7e13d26a55aa62d770aee3ed1d0`
   khớp sync record, không writer khác): `main.gd` — remote = V105,
@@ -14208,13 +14208,11 @@ cancel: người gửi không nhận được `trade_declined` /
   + đổi key "ban-1"→"slot1" (chỉ chỗ đó); test r107 + `.uid` vắng mặt
   trên remote (mới hoàn toàn, search_code 0 kết quả); `docs/godot-g4.md`
   + `docs/roles-qc.md` — local = remote + §128 / mục V107.
-- Push 6 file: `src/godot/main.gd`,
-  `src/godot/tests/g4_r107_battle_team_test.gd`,
-  `src/godot/tests/g4_r107_battle_team_test.gd.uid`,
-  `src/godot/tests/g4_r104_battle_prep_test.gd`,
-  `docs/godot-g4.md`, `docs/roles-qc.md` — **CHUẨN BỊ XONG,
-  CHẠY Ở VÒNG NÀY** (code+test trước, docs kèm sau trong cùng vòng
-  như V106).
+- Push code+test — XONG: 4 file commit
+  `e3d9351a50e7b6aaf59359210910a7c697aa522e` (thành công lần 1, không
+  gián đoạn); docs (2 file) đẩy kèm sau trong cùng vòng, commit
+  `5cf6b2ecbd2231b35353312f3be3ecfa7b7a4408` (đính chính §128.6 này
+  thành "XONG" + SHA thật rồi đẩy lần 2 — xem sync record).
 - Deploy pck `ebabd48a` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
   'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r107 (lệch 66 vòng).
 
