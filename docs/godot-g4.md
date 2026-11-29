@@ -13963,6 +13963,9 @@ cancel: người gửi không nhận được `trade_declined` /
 - Deploy pck `5dce4de0` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
   'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r105
   (lệch 64 vòng).
+- → ĐÃ XONG ở Vòng 106: push gộp V104+V105 thành công, commit
+  `9bf3f7e6cb11a5222720df4bc68afa82f4a02faf` (13 file, sync record
+  471 entries). Chi tiết `docs/godot-g4.md` §127.5.
 
 ### 126.6 Việc tiếp theo — Vòng 106
 
@@ -13982,3 +13985,121 @@ cancel: người gửi không nhận được `trade_declined` /
    V43–59; lưu giữ sạp + Danh vọng vào save ĐÃ CÓ.
    Theo dõi thêm sau zoom: nút chuyển xem toàn lưới (overview)
    khi người chơi muốn thấy cả 2 đội cùng lúc — chưa có.
+
+## 127. Vòng 106 — nút xem toàn lưới (overview) (29/11 ~04:45–06:30)
+
+### 127.1 Chẩn đoán — zoom 1.6× chỉ thấy 1 vùng quanh đấu sĩ
+
+- Sau V105, trận chỉ thấy vùng quanh đấu sĩ đang tới lượt — muốn
+  thấy cả 2 đội cùng lúc (đo vị trí, chọn mục tiêu xa) phải có chế
+  độ xem toàn lưới. Zoom đều tối đa vừa màn chỉ ~1,07× (672×1,07 =
+  719), nên overview = zoom 1.0 + focus tâm lưới, không phải zoom
+  đều lớn hơn.
+- Yêu cầu: đổi chế độ bằng cả phím O lẫn nút chạm; phép chiếu phải
+  dùng zoom hiện tại ở mọi chỗ (click/vẽ/tên/fx); đổi lượt không
+  lạc focus khi overview; vị trí vẽ không trượt ngang màn khi đổi
+  zoom (vị trí vẽ đang ở hệ màn hình cũ).
+
+### 127.2 Sửa — overview zoom 1.0, focus tâm lưới (BattleScene)
+
+- Hằng mới: `OVERVIEW_ZOOM = 1.0`, `OVERVIEW_FOCUS = (360,560)`
+  (= GRID_CENTER). Lưới thế giới x 24..696, y 392..728 — ở zoom
+  1.0 vừa gọn trong màn 720×1280, dưới HUD (y≥130), trên panel
+  (y≤990).
+- `_zoom()` trả `OVERVIEW_ZOOM` khi overview, `BATTLE_ZOOM` khi
+  cận cảnh; `battle_zoom()` gọi `_zoom()`; mọi chỗ vẽ (ô thoi,
+  vòng tròn, thanh HP, tên, lao tới khi đánh, vòng hỗ trợ) đổi
+  `BATTLE_ZOOM` → `_zoom()`; `world_to_screen` / `screen_to_world`
+  dùng `_zoom()` — phép chiếu vẫn nằm 1 chỗ như V105.
+- `set_overview(v)` / `toggle_overview()` / `is_overview()`;
+  tắt overview thì focus theo lại đấu sĩ đang tới lượt;
+  `_update_battle_focus()` giữ focus = `OVERVIEW_FOCUS` khi
+  overview (kể cả khi đổi lượt qua `_on_turn_changed`).
+- Nút "Toàn lưới (O)" / "Cận cảnh (O)" góc trên-phải
+  `Rect2(540,20,164,52)` — trên vùng lưới (lưới cao nhất y~300
+  sau zoom / ~392 ở overview), nhãn đổi theo chế độ, màu đậm hơn
+  khi overview; `click_screen` trả `"overview"` khi bấm nút
+  (kiểm trước cổng lưới); phím O xử lý trong
+  `BattleScene._unhandled_input` (Main không chặn phím này khi
+  trận mở — chỉ B đóng trận, còn lại return sớm mà không
+  `accept_event`, nên scene vẫn nhận được sự kiện).
+- `set_overview` gọi `snap_visual_pos()` để vị trí vẽ khớp ngay
+  ô logic ở zoom mới, không trượt ngang màn hình.
+- `battle_status()` thêm `"overview"` + `"zoom"` cho cầu nối
+  `window.__pxb_battle` (browser-verify đọc).
+
+### 127.3 Test mới + hồi quy
+
+- Test mới `tests/g4_r106_battle_overview_test.gd`: **45/45 PASS**
+  (không cần server): hằng overview; mặc định cận cảnh (zoom 1.6,
+  status overview false); toggle 2 chiều + focus về (249,460);
+  set lặp không đổi trạng thái; 108/108 tâm ô trong màn + mép
+  lưới 24..696 / 392..728; đối ngược 108/108 ở overview;
+  world↔screen đối ngược; click nút trả "overview" 2 chiều; click
+  ô ở overview vẫn đi được (1,3); click HUD là none; đổi lượt khi
+  overview giữ focus (360,560), tắt thì focus theo B1 (471,632);
+  tên overview trong màn + trên panel; phím O qua
+  `_unhandled_input` (phím P không đổi); visual snap ngay sau
+  toggle 2 chiều; status overview/zoom.
+- Test trận cũ đều PASS sau overview (xem log hồi quy): scene
+  43/43, names 13/13, anim 24/24, main 22/22, AI 34/34, save
+  33/33, hold-benefits 30/30, r95 35/35, sim 2/2, bridge 42/42,
+  timer 31/31, double-click 9/9, player-id 25/25, r104 50/50,
+  r105 26/26, marketbattle 123/123.
+- Hồi quy đầy đủ **5750 check, 0 FAIL** (lần sạch thứ 25; log
+  `hidden_files/regression-2026-11-29-0445-v106.log`) — tăng 45
+  so với V105 (r106 45).
+
+### 127.4 Export + browser-verify — pck mới `db5477f4`
+
+- `--check-only` `battle_scene.gd` exit 0; `--import` exit 0
+  (sinh `.uid` test r106 `uid://c72po5ho38fwj`); scene Main 120
+  frame exit 0, 0 ERROR/warning.
+- Export web exit 0: pck **28.198.036 byte, SHA-256 `db5477f4…`**
+  (V105 `5dce4de0`, +9.844 byte), wasm không đổi `fc74679e…`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8207).
+- Browser-verify thật (Chromium 1255 + swiftshader, 720×1280,
+  script `hidden_files/pxb-browser-verify-r106.py`, ảnh
+  `r106-battle-zoomed.png` / `r106-battle-overview.png` /
+  `r106-battle-back.png` + `console-r106.json`): **11/11 OK, 0
+  console error / 0 pageerror**. B → màn chuẩn bị (bridge null)
+  → "Vào trận" → trận mở, lượt ban-1, zoom mặc định 1.6 /
+  overview false; ô thoi vàng quanh đấu sĩ đang đi rộng 108px
+  (tile zoom 102,4 + viền — khớp r105); phím O → overview true /
+  zoom 1.0, ô vàng thu về **67px** (tile 64 + viền — đúng thiết
+  kế overview); click nút (622,46) → về cận cảnh 1.6 / overview
+  false.
+
+### 127.5 Push main gộp V104+V105 — XONG ở vòng này + push V106
+
+- Đầu vòng này: head live vẫn `a614cff3fd842d8ab1955d4fc46f6915eb62f3c9`
+  (khớp sync record, không writer khác); push-files gộp V104+V105
+  (13 file, manifest `hidden_files/pxb-v104-v105-manifest.txt`)
+  **THÀNH CÔNG** — commit mới
+  `9bf3f7e6cb11a5222720df4bc68afa82f4a02faf`, sync record ghi đủ
+  (471 entries). Nợ push 3 vòng (V104+V105) đã trả xong.
+- Push V106 — XONG: code+test (3 file) commit
+  `d67971e4b5bf98cb38907a3f1da271b567c6906d` (2 lần gọi push-files
+  đầu bị gián đoạn do service restart — lần 4+5 trong đêm tính từ
+  V104; kiểm tra head sau mỗi lần vẫn `9bf3f7e6`, sync record 472
+  entries); docs (2 file) đẩy kèm sau trong cùng vòng.
+- Deploy pck `db5477f4` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
+  'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r106
+  (lệch 65 vòng).
+
+### 127.6 Việc tiếp theo — Vòng 107
+
+1. Deploy pck `db5477f4` lên gh-pages — CHƯA CHẠY, deploy vẫn chờ chủ nói
+   "đẩy tiếp". Live vẫn r41 pck `5f2a052f`; local đã tới r106 (lệch 65 vòng).
+2. G4 online thật: server `.NET 8` vẫn chưa build/chạy được trên VM
+   (không có dotnet SDK) — quyết dùng Godot headless dedicated server
+   thay .NET hay chờ máy có dotnet (xem `docs/opensource-engine.md` §3.4).
+   Server Godot nay đã đủ trade/auction/shop/chat/persistence + 4 đường
+   giao lại cho người offline (trade_completed/auction_closed/outbid +
+   trade_offer) — quyết này càng lúc càng gần.
+3. Polish G4 §1.4 còn lại: overview trận ĐÃ XONG ở vòng này;
+   chọn THÀNH VIÊN đội — đổi Bạn Thân/Cô Tư bằng NPC khác — chưa có,
+   cần quyết danh sách đấu sĩ mở khóa theo tiến độ; hiệu ứng
+   đánh/ngã sạp + animation di chuyển/đánh ĐÃ CÓ (trượt + lao
+   tới/rung + chớp đỏ + "ngã"); tile riêng Map003–018 ĐÃ XONG
+   V43–59; lưu giữ sạp + Danh vọng vào save ĐÃ CÓ.
