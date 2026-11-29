@@ -6,6 +6,8 @@ extends SceneTree
 ## chon 1 trong 4 vu khi; "Vao tran" moi mo tran voi vu khi da
 ## chon; picks di theo save slot; save cu khong co picks thi ve
 ## mac dinh. Khong can server.
+## Vong 107: nut vu khi theo SLOT (slot1/2/3), picks van theo
+## fighter id — cac assert doi "ban-1" -> "slot1" tuong ung.
 ## In "G4 R104 BATTLE PREP TEST: n/n PASS".
 
 const GLOBAL_TIMEOUT_MS := 120000
@@ -118,19 +120,19 @@ func _on_frame() -> void:
 				_check("lop chuan bi hien len", _main._battle_prep_layer.visible)
 				_check("input map bi khoa khi chuan bi", _main.player.input_blocked)
 				_check("HUD an khi chuan bi", not _main._ui_layer.visible)
-				_check("man chuan bi co 3 hang dau si", _main._battle_prep_buttons.size() == 3)
+				_check("man chuan bi co 3 hang dau si (theo slot)", _main._battle_prep_buttons.size() == 3)
 				var total_btns := 0
 				for fid in _main._battle_prep_buttons:
 					total_btns += (_main._battle_prep_buttons[fid] as Dictionary).size()
 				_check("man chuan bi co 12 nut vu khi", total_btns == 12)
-				var b_chao: Button = _main._battle_prep_buttons["ban-1"]["Chao"]
-				var b_ghe: Button = _main._battle_prep_buttons["ban-1"]["GheNhua"]
-				_check("mac dinh: nut Chao cua ban-1 dang chon", String(b_chao.text).begins_with("✓"))
-				_check("mac dinh: nut GheNhua cua ban-1 chua chon", not String(b_ghe.text).begins_with("✓"))
+				var b_chao: Button = _main._battle_prep_buttons["slot1"]["Chao"]
+				var b_ghe: Button = _main._battle_prep_buttons["slot1"]["GheNhua"]
+				_check("mac dinh: nut Chao cua slot1 dang chon", String(b_chao.text).begins_with("✓"))
+				_check("mac dinh: nut GheNhua cua slot1 chua chon", not String(b_ghe.text).begins_with("✓"))
 				_check("tom tat hien lua chon mac dinh",
 					String(_main._battle_prep_summary.text).contains("Bạn — Chảo"))
 				# Doi vu khi ban-1 sang GheNhua.
-				_main._on_battle_prep_weapon_pressed("ban-1", "GheNhua")
+				_main._on_battle_prep_weapon_pressed("slot1", "GheNhua")
 				_check("doi vu khi: picks ban-1 GheNhua",
 					String(_main.battle_weapon_picks.get("ban-1", "")) == "GheNhua")
 				_check("doi vu khi: nut GheNhua co dau chon", String(b_ghe.text).begins_with("✓"))
@@ -138,9 +140,9 @@ func _on_frame() -> void:
 				_check("doi vu khi: tom tat doi theo",
 					String(_main._battle_prep_summary.text).contains("Bạn — Ghế nhựa"))
 				# Vu khi la / fighter la khong doi picks.
-				_main._on_battle_prep_weapon_pressed("ban-1", "Xau")
-				_main._on_battle_prep_weapon_pressed("ban-9", "Loa")
-				_check("vu khi la khong doi picks",
+				_main._on_battle_prep_weapon_pressed("slot1", "Xau")
+				_main._on_battle_prep_weapon_pressed("slot9", "Loa")
+				_check("vu khi la / slot la khong doi picks",
 					String(_main.battle_weapon_picks.get("ban-1", "")) == "GheNhua")
 				_phase = 3
 		3:
@@ -179,8 +181,8 @@ func _on_frame() -> void:
 		6:
 			if _frame >= 16:
 				_check("mo lai man chuan bi", bool(_main._battle_prep_open))
-				_check("nut GheNhua ban-2 van chon sau tai save",
-					String((_main._battle_prep_buttons["ban-2"]["GheNhua"] as Button).text).begins_with("✓"))
+				_check("nut GheNhua slot2 van chon sau tai save",
+					String((_main._battle_prep_buttons["slot2"]["GheNhua"] as Button).text).begins_with("✓"))
 				_key_b()
 				_phase = 7
 		7:
