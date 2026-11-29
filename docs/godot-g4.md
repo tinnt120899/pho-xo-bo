@@ -14103,3 +14103,133 @@ cancel: người gửi không nhận được `trade_declined` /
    đánh/ngã sạp + animation di chuyển/đánh ĐÃ CÓ (trượt + lao
    tới/rung + chớp đỏ + "ngã"); tile riêng Map003–018 ĐÃ XONG
    V43–59; lưu giữ sạp + Danh vọng vào save ĐÃ CÓ.
+
+## 128. Vòng 107 — chọn thành viên đội theo chương (29/11 ~11:45–13:30)
+
+### 128.1 Chẩn đoán — đội hình cố định, không đổi được người
+
+- Polish §1.4 mục còn lại từ §127.6: chọn vũ khí ĐÃ XONG (V104),
+  camera zoom ĐÃ XONG (V105), overview ĐÃ XONG (V106) — chỉ còn
+  **chọn THÀNH VIÊN đội**: `_start_battle_demo`/`BATTLE_PREP_FIGHTERS`
+  hardcode đội A Bạn/Bạn Thân/Cô Tư; người chơi không đổi được ai.
+- Chưa có quyết danh sách mở khóa: vòng này quyết Bậc 1 — mở theo
+  **chương truyện** (`story.chapter`, đã có sẵn trong save): C1 chỉ
+  Bạn Thân/Cô Tư; lên chương mở thêm người, đúng nhịp tiến độ game.
+
+### 128.2 Quyết Bậc 1 — danh sách đấu sĩ mở khóa theo chương
+
+- Vị trí 1 "Bạn" cố định, không đổi. Vị trí 2/3 đổi được trong roster
+  8 người (vai trò khớp `role_from_stats` — chỉ số cao nhất thắng vai):
+  C1 Bạn Thân (Xanh, Cá khô) + Cô Tư (Vàng, Loa) — mặc định;
+  C2 + Chị Lệ (Vàng, Thể 50/Trí 60/Tâm 70, Cá khô) + Anh Hải (Đỏ,
+  70/50/50, Chảo); C3 + Anh Bốc Vác (Đỏ, 90/30/40, Ghế nhựa) + Bác
+  Tài (Xanh, 60/70/40, Loa); C4 + Sinh Viên (Xanh, 50/80/50, Cá khô);
+  C5 + Chủ Sạp Đêm (Vàng, 60/50/70, Chảo).
+- Vũ khí đi theo từng đấu sĩ (picks theo fighter id, không theo slot)
+  nên đổi người không mất vũ khí đã chọn; đổi lại người cũ thì vũ
+  khí cũ còn nguyên.
+
+### 128.3 Sửa — roster + màn chuẩn bị theo slot (Main)
+
+- `BATTLE_FIGHTER_ROSTER` (8 mục: id/tên/vai trò/vũ khí mặc định/
+  chỉ số/`unlock_chapter`) + `BATTLE_TEAM_SLOTS` (slot1/2/3) +
+  `battle_team_picks` (`{"slot2": "ban-2", "slot3": "ban-3"}`).
+- Helper tĩnh: `battle_roster_entry(fid)`; `battle_unlocked_fighters(chapter)`
+  (C0 tính như C1); `battle_default_team_picks()`; `clean_battle_team_picks(raw, chapter)`
+  — khóa chương/trùng vị trí/`ban-1`/id lạ đều về mặc định slot đó;
+  `battle_team_fighter_ids(team_picks, chapter)`; `build_battle_team_a(picks, team_picks := {}, chapter := 1)`
+  (không truyền thêm thì vẫn đội mặc định như V104).
+- `clean_battle_weapon_picks` giữ thêm picks hợp lệ của đấu sĩ trong
+  roster (save cũ chỉ có ban-1/2/3 vẫn tương thích — `battle_prep_default_picks`
+  không đổi, vẫn 3 mục).
+- UI: panel 680×820 ở y=100 (cũ 680×560 ở y=200); nút vũ khí theo
+  SLOT (slot1/2/3) thay vì fighter id — test r104 cập nhật theo
+  ("ban-1" → "slot1"...); mỗi slot2/slot3 có thêm 2 hàng nút thành
+  viên (8 nút, 4/hàng): đang chọn vàng + ✓; khóa chương xám +
+  "(C2)" + không bấm được; đã ở vị trí kia xám + "(đã chọn)".
+  Nhãn hàng + dòng tóm tắt đổi theo thành viên hiện tại.
+- `_open_battle_prep` lọc team picks theo chương hiện tại (lên chương
+  mở thêm người; về chương thấp thì picks khóa về mặc định);
+  `_start_battle_demo` dựng đội A từ team picks + chương.
+- Save/load: `_collect_system_data` thêm `"battle_team_picks"`;
+  `_apply_save_data` khôi phục SAU khi story đã tải xong (để lọc
+  theo chương trong save); save cũ không có khóa → mặc định.
+- Lỗi tìm ra khi browser-verify: emoji 🔒 không có glyph trong
+  DejaVuSans nên hiện ô vuông — đổi nhãn khóa thành "(C2)" (xám +
+  không bấm được đã đủ nghĩa). Sửa xong export lại, pck +192 byte.
+
+### 128.4 Test mới + hồi quy — XONG
+
+- Test mới `tests/g4_r107_battle_team_test.gd`: **56/56 PASS** lần 1
+  (không cần server): helper tĩnh (roster 8; mở khóa C1 2 / C2 4 /
+  C3 6 / C4 7 / C5 8; vai trò khớp chỉ số; lọc khóa/trùng/`ban-1`/id
+  lạ; dựng đội A đúng tên/vai/vũ khí theo picks + chương); Main thật:
+  C1 nút Chị Lệ khóa "(C2)" + bấm không đổi picks; lên C2 mở khóa,
+  đổi slot2 sang Chị Lệ → nhãn + tóm tắt đổi theo, slot3 thành
+  "(đã chọn)", vào trận có Chị Lệ (Vàng, Cá khô), giữ Cô Tư slot3;
+  save/load giữ picks + chương; về C1 mở lại màn chuẩn bị thì slot2
+  về Bạn Thân.
+- `g4_r104_battle_prep_test.gd` (cập nhật key slot): **50/50 PASS**;
+  `g4_battle_main_test` 22/22, `g4_battle_save_test` 33/33,
+  `g4_battle_hold_benefits_test` 30/30, `g4_r95` 35/35,
+  `g4_r106_battle_overview_test` 45/45 — không regression.
+- Hồi quy đầy đủ **5806 check, 0 FAIL** (lần sạch thứ 26; log
+  `hidden_files/regression-2026-11-29-1145-v107-rerun.log`) — tăng 56
+  so với V106 (r107 56). Lần chạy đầu (trước khi sửa nhãn 🔒 → "(C2)")
+  cũng 5806/0; sau sửa nhãn chạy lại r104 50/50 + r107 56/56 rồi
+  chạy lại hồi quy đầy đủ 5806/0.
+
+### 128.5 Export + browser-verify — pck mới `ebabd48a`
+
+- `--check-only` `main.gd` / test r107 / test r104 exit 0; scene Main
+  120 frame exit 0, 0 ERROR/warning.
+- Export web exit 0: pck **28.212.624 byte, SHA-256 `ebabd48a…`**
+  (V106 `db5477f4`, +14.588 byte), wasm không đổi `fc74679e…`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8208).
+- Browser-verify thật (Chromium 1255 + swiftshader, 720×1280,
+  script `hidden_files/pxb-browser-verify-r107.py`, ảnh
+  `r107-prep.png` / `r107-prep-fixed.png` / `r107-prep-locked-click.png` /
+  `r107-battle.png` + `console-r107.json`): **9/9 OK, 0 console error /
+  0 pageerror**. B mở màn chuẩn bị (bridge null); bấm nút khóa
+  "Chị Lệ (C2)" không đổi gì, vẫn ở màn chuẩn bị; bấm "Vào trận" →
+  trận mở, đội A đúng Bạn/Bạn Thân/Cô Tư + vũ khí Chao/CaKho/Loa.
+  Lần chạy đầu 7/9: script quên lọc đội B khỏi bridge (bridge trả cả
+  6 đấu sĩ) — lỗi script, không phải lỗi game; sửa script rồi chạy
+  lại 9/9. Ảnh màn chuẩn bị: 2 hàng nút thành viên/slot hiện đúng
+  (✓ Bạn Thân, Cô Tư "(đã chọn)", 6 nút khóa "(C2)"–"(C5)" xám).
+
+### 128.6 Push main V107 — CHUẨN BỊ XONG, CHẠY Ở VÒNG NÀY
+
+- Sync-base verify ở vòng này (head live vẫn `ad8886e21f17c7e13d26a55aa62d770aee3ed1d0`
+  khớp sync record, không writer khác): `main.gd` — remote = V105,
+  local = remote +297/−28 dòng (28 dòng gỡ đều là dòng prep V104 được
+  thay bằng bản theo slot, không mất dòng remote nào khác);
+  `tests/g4_r104_battle_prep_test.gd` — remote = V104, local = remote
+  + đổi key "ban-1"→"slot1" (chỉ chỗ đó); test r107 + `.uid` vắng mặt
+  trên remote (mới hoàn toàn, search_code 0 kết quả); `docs/godot-g4.md`
+  + `docs/roles-qc.md` — local = remote + §128 / mục V107.
+- Push 6 file: `src/godot/main.gd`,
+  `src/godot/tests/g4_r107_battle_team_test.gd`,
+  `src/godot/tests/g4_r107_battle_team_test.gd.uid`,
+  `src/godot/tests/g4_r104_battle_prep_test.gd`,
+  `docs/godot-g4.md`, `docs/roles-qc.md` — **CHUẨN BỊ XONG,
+  CHẠY Ở VÒNG NÀY** (code+test trước, docs kèm sau trong cùng vòng
+  như V106).
+- Deploy pck `ebabd48a` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
+  'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r107 (lệch 66 vòng).
+
+### 128.7 Việc tiếp theo — Vòng 108
+
+1. Deploy pck `ebabd48a` lên gh-pages — CHƯA CHẠY, deploy vẫn chờ chủ nói
+   "đẩy tiếp". Live vẫn r41 pck `5f2a052f`; local đã tới r107 (lệch 66 vòng).
+2. G4 online thật: server `.NET 8` vẫn chưa build/chạy được trên VM
+   (không có dotnet SDK) — quyết dùng Godot headless dedicated server
+   thay .NET hay chờ máy có dotnet (xem `docs/opensource-engine.md` §3.4).
+   Server Godot nay đã đủ trade/auction/shop/chat/persistence + 4 đường
+   giao lại cho người offline (trade_completed/auction_closed/outbid +
+   trade_offer) — quyết này càng lúc càng gần.
+3. Polish G4 §1.4 còn lại: chọn đội/vũ khí/thành viên trước trận ĐÃ XONG
+   (V104 + V105 + V106 + V107); hiệu ứng đánh/ngã sạp + animation
+   di chuyển/đánh ĐÃ CÓ (trượt + lao tới/rung + chớp đỏ + "ngã");
+   tile riêng Map003–018 ĐÃ XONG V43–59; lưu giữ sạp + Danh vọng vào
+   save ĐÃ CÓ.
