@@ -5,7 +5,12 @@ extends SceneTree
 ## giu sap + lich su vao battle_state + cong Danh vong vao fame;
 ## save slot 1 -> load lai khoi phuc dung giu sap + fame; giu sap
 ## het han sau 7 ngay game (expire_holds / is_holding); from_data
-## loai hold rac. In "G4 BATTLE SAVE TEST: n/n PASS".
+## loai hold rac. G4 buoc 9 (vong 68): dang giu sap thi phim B khong
+## mo tran tranh sap moi (luat can_challenge) — bao tieng Viet; cac
+## buoc hoa/thua sau do chay tren tran hop le (hold da het han).
+## Vong 104: phim B mo man chuan bi (chon vu khi) thay vi vao thang
+## tran — test nay mo tran qua helper _open_battle (B + "Vao tran").
+## In "G4 BATTLE SAVE TEST: n/n PASS".
 
 var _frame := 0
 var _state := 0
@@ -40,6 +45,13 @@ func _key_b() -> void:
 	_main._unhandled_input(ev)
 
 
+## Vong 104: phim B chi mo man chuan bi; bam "Vao tran" moi mo
+## tran — moi lan mo tran trong test nay dung helper nay.
+func _open_battle() -> void:
+	_key_b()
+	_main._on_battle_prep_start_pressed()
+
+
 func _finish_current(winner: String) -> void:
 	_main.battle_mb._finish_battle(_main.battle_scene.battle, winner)
 
@@ -61,11 +73,11 @@ func _on_frame() -> void:
 				_check("ban dau chua co giu sap", _holds().is_empty())
 				_check("fame ban dau 0", _main.fame == 0)
 				_main._on_start_pressed()
-				_key_b()
+				_open_battle()
 				_state = 1
 		1:
 			if _frame >= 6:
-				_check("phim B mo tran", _main.battle_open)
+				_check("B + Vao tran mo tran", _main.battle_open)
 				_fame_before = _main.fame
 				_finish_current("A")
 				_state = 2
@@ -115,7 +127,18 @@ func _on_frame() -> void:
 		4:
 			if _frame >= 12:
 				_check("phim B dong tran sau load", not _main.battle_open)
+				# G4 buoc 9 (vong 68): dang giu sap thi B khong mo tran
+				# tranh sap moi (luat can_challenge, dieu kien 4 mo tran)
+				# — bao bang tieng Viet, khong mo tran.
 				_key_b()
+				_check("sau load: dang giu sap thi B khong mo tran",
+					not _main.battle_open, "battle_open=%s" % str(_main.battle_open))
+				_check("sau load: toast bao da giu sap nay",
+					"đã giữ sạp này" in _main._toast.text, "toast=%s" % _main._toast.text)
+				# Gia lap het han giu sap (xoa hold, GIU lich su) de mo
+				# tran hop le cho cac buoc hoa/thua sau.
+				_main.battle_state["holds"] = {}
+				_open_battle()
 				_state = 5
 		5:
 			if _frame >= 15:
@@ -128,10 +151,11 @@ func _on_frame() -> void:
 				_check("hoa: fame +20",
 					_main.fame == _fame_before + 20,
 					"fame=%d" % _main.fame)
-				var hold: Dictionary = _holds().get("sap-cho-dau-moi", {})
-				_check("hoa: giu sap khong doi chu",
-					str(hold.get("teamId", "")) == "doi-ban",
-					"hold=%s" % str(hold))
+				# G4 buoc 9 (vong 68): hoa khong doi chu giu sap — truoc
+				# tran khong ai giu (hold da het han) nen sau hoa van trong.
+				_check("hoa: chua ai giu sap sau hoa",
+					_holds().is_empty(),
+					"holds=%s" % str(_holds().keys()))
 				_check("hoa: lich su 2 tran",
 					(_main.battle_state.get("history", []) as Array).size() == 2)
 				_key_b()
@@ -139,7 +163,7 @@ func _on_frame() -> void:
 		7:
 			if _frame >= 20:
 				_check("dong tran sau hoa", not _main.battle_open)
-				_key_b()
+				_open_battle()
 				_state = 8
 		8:
 			if _frame >= 23:

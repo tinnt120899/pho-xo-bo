@@ -13656,7 +13656,12 @@ cancel: người gửi không nhận được `trade_declined` /
   `src/godot/tests/g4_r103_trade_offer_offline_test.gd.uid`,
   `src/godot/tests/g4_online_trade_test.gd`,
   `src/godot/tests/g4_online_trade_test.gd.uid`,
-  `docs/godot-g4.md`, `docs/roles-qc.md` — TBD.
+  `docs/godot-g4.md`, `docs/roles-qc.md` — **XONG, commit
+  `a614cff3fd842d8ab1955d4fc46f6915eb62f3c9`** trên main, đã verify
+  bằng `list_commits`. Sync record
+  `pho-xo-bo.muse-github-snapshot-sync.json` đã ghi entry mới
+  (470 entries). (Dòng xác nhận này ghi sau push nên chỉ lên
+  remote ở lần push vòng sau, theo mẫu các vòng trước.)
 - Deploy pck `f87ad6a6` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
   'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r103 (lệch 62 vòng).
 
@@ -13674,3 +13679,306 @@ cancel: người gửi không nhận được `trade_declined` /
    (đang PROVISIONAL), hiệu ứng đánh/ngã sạp; animation di chuyển/đánh
    trong trận MarketBattle (đấu sĩ nhảy ô tức thì); chọn đội/vũ khí
    trước trận; lưu giữ sạp + Danh vọng vào save.
+
+## 125. Vòng 104 — chọn đội/vũ khí trước trận (28/11 ~23:45–00:45)
+
+### 125.1 Chẩn đoán — vũ khí hardcode, người chơi không được chọn
+
+- Design doc `docs/market-battle-design.md` ghi rõ: "Mỗi đấu sĩ mang
+  **1 vũ khí** suốt trận (chọn lúc lập đội)" — nhưng `_start_battle_demo`
+  (`main.gd`) hardcode đội A: Bạn/Chảo, Bạn Thân/Cá khô, Cô Tư/Loa.
+  Người chơi không có chỗ nào đổi vũ khí trước trận; muốn thử Ghế
+  nhựa (15đ, hất văng) hay Cá khô tầm 2 phải sửa code.
+- Kiểm lại các mục polish còn lại ở §124.6 mục 3: tile riêng
+  Map003–018 ĐÃ XONG ở V43–59; animation di chuyển/đánh ĐÃ CÓ
+  (`battle_scene.gd`: trượt `_update_visual_pos` + lao tới/rung khi
+  đánh + chớp đỏ + chữ "ngã" khi KO); lưu giữ sạp + Danh vọng vào
+  save ĐÃ CÓ (`_collect_system_data`/`_apply_save_data`); camera zoom
+  trận + chọn đội/vũ khí trước trận là 2 mục còn trống — vòng này làm
+  mục chọn vũ khí (có luật design rõ ràng, test được headless +
+  browser-verify); camera zoom trận để vòng sau.
+- Phím B trước vòng này vào thẳng trận demo — test cũ
+  `g4_battle_main_test.gd` assert đúng hành vi đó nên phải cập nhật
+  theo flow mới.
+
+### 125.2 Sửa — màn chuẩn bị trước trận (Main)
+
+- Đội hình cố định `BATTLE_PREP_FIGHTERS` (id/tên/vai trò/chỉ số/vũ
+  khí mặc định — 3 dòng cũ dời từ `_start_battle_demo` sang, không
+  đổi số) + `BATTLE_PREP_WEAPON_ORDER` (Chao/CaKho/GheNhua/Loa) +
+  `BATTLE_PREP_ROLE_NAMES` (Đỏ/Xanh/Vàng/Tím/Cam).
+- Helper tĩnh (test gọi trực tiếp qua instance Main):
+  `battle_prep_default_picks()` (Chao/CaKho/Loa);
+  `clean_battle_weapon_picks(raw)` — chỉ giữ fighter có trong đội
+  hình + vũ khí có trong `PxbMarketBattle.WEAPONS`, thiếu/sai/kiểu
+  lạ thì về mặc định (save cũ không có picks → mặc định);
+  `build_battle_team_a(picks)` — dựng đội A qua
+  `PxbMarketBattle.create_fighter` (tên/vai trò/chỉ số nguyên).
+- UI: `_build_battle_prep_ui()` (gọi 1 lần ở `_ready`, sau
+  `_build_ui`): CanvasLayer layer 2 + dim + PanelContainer 680×560
+  ở (20,200), tiêu đề + ghi chú tranh sạp + 3 hàng đấu sĩ (nhãn
+  tên/vai trò/chỉ số + 4 nút vũ khí) + dòng tóm tắt lựa chọn +
+  nút "Vào trận"/"Đóng". Nút vũ khí đang chọn: nền vàng + chữ nâu
+  + dấu ✓ (`_style_prep_weapon_button`); `_refresh_battle_prep_buttons`
+  vẽ lại trạng thái nút + tóm tắt ("Đã chọn: Bạn — Ghế nhựa
+  (15đ, tầm 1) • …").
+- Flow phím B: B khi chưa mở gì → `_open_battle_prep()` (kiểm tra
+  chặn bằng `_battle_challenge_check` — mb tạm, không giữ — đang
+  giữ sạp thì toast chặn ngay, không mở màn chuẩn bị vô ích);
+  B khi màn chuẩn bị mở → đóng; B khi trận mở → đóng trận như cũ.
+  `_on_battle_prep_start_pressed()` đóng màn chuẩn bị rồi gọi
+  `_start_battle_demo()` (nay dựng đội A từ
+  `build_battle_team_a(battle_weapon_picks)`); nút Đóng chỉ đóng
+  màn chuẩn bị. Khi màn chuẩn bị mở: `player.input_blocked = true`,
+  `_ui_layer` ẩn, D-pad + nhãn debug ẩn, WASD/click map bị chặn
+  (cùng mẫu với lúc trận mở).
+- Save/load: `_collect_system_data` thêm `"battle_weapon_picks"`;
+  `_apply_save_data` khôi phục qua `clean_battle_weapon_picks`
+  (save cũ thiếu khóa → mặc định); `_ready` khởi tạo picks mặc
+  định.
+- Test cũ `g4_battle_main_test.gd` cập nhật theo flow mới: B → màn
+  chuẩn bị mở (chưa mở trận, input khóa, HUD ẩn) → "Vào trận" →
+  trận mở (3v3, đồng hồ lượt tự chuyển) → B đóng trận; tổng 22 check
+  (thêm 5 check màn chuẩn bị, giữ nguyên các check cũ).
+- Bridge: `BattleScene.battle_status()` thêm `"weapon"` cho từng
+  đấu sĩ (1 dòng — để browser-verify đọc được vũ khí đã chọn;
+  không đổi hành vi khác).
+
+### 125.3 Test mới + hồi quy — XONG
+
+- Test mới `tests/g4_r104_battle_prep_test.gd`: **50/50 PASS** lần 1
+  (không cần server): helper tĩnh (mặc định Chao/CaKho/Loa; lọc
+  dict rỗng/null/kiểu lạ/vũ khí lạ/fighter lạ về mặc định; dựng
+  đội A đúng tên/vai trò/chỉ số/vũ khí đã chọn); Main thật: B mở
+  màn chuẩn bị (chưa mở trận, input khóa, HUD ẩn, 3 hàng × 4 nút,
+  nút mặc định có ✓, tóm tắt hiện lựa chọn); đổi vũ khí ban-1
+  sang Ghế nhựa → picks + nút ✓ + tóm tắt đổi theo, vũ khí lạ
+  không đổi picks; "Vào trận" mở trận với ban-1 Ghế nhựa, ban-2/3
+  giữ mặc định; save slot 1 → load lại giữ đủ 3 picks; B mở lại
+  màn chuẩn bị (nút Ghế nhựa ban-2 vẫn chọn sau tải save) rồi B
+  đóng (input mở lại, HUD hiện lại, không mở trận).
+- `g4_battle_main_test.gd` (cập nhật flow mới): **22/22 PASS**.
+- Hồi quy lần 1: **5626 pass, 28 fail** ở 3 suite — LỖI DO VÒNG
+  NÀY: test cũ bấm B chờ trận mở thẳng (`g4_battle_save_test`
+  13/33, `g4_battle_hold_benefits_test` 23/30,
+  `g4_r95_hold_server_day_test` 10/11). Đã sửa cả 3 test: thêm
+  helper `_open_battle()` (B + "Vào trận"), chỉ thay các lần bấm
+  B nhằm MỞ trận, giữ nguyên các lần bấm B ĐÓNG trận + 2 lần B
+  cuối ở r95 phase 6 (đóng trận rồi B bị chặn ở bước kiểm tra màn
+  chuẩn bị — `_open_battle_prep` chặn bằng `can_challenge_now`
+  nên toast "đến ngày 24" vẫn đúng). Sau sửa: 33/33 + 30/30 +
+  35/35.
+- Hồi quy chạy lại đầy đủ **5678 pass, 0 FAIL** (lần sạch thứ 23;
+  log `hidden_files/regression-2026-11-28-2345-v104-rerun.log`).
+  Lưu ý: lần chạy lại này chạy TRƯỚC khi thêm trường `weapon`
+  vào bridge (§125.4); 14 suite trận chạy lại sau thay đổi đó
+  đều PASS (marketbattle 123/123, battle-ai 34/34, battle-anim
+  24/24, battle-main 22/22, battle-scene 43/43, r91-sim 2/2,
+  r92-bridge 42/42, r93-timer 31/31, r93-double-click 9/9,
+  r93-player-id 25/25, battle-save 33/33, hold-benefits 30/30,
+  r95 35/35, r104 50/50).
+
+### 125.4 Export + browser-verify — pck mới `53b73d9c`
+
+- `--check-only` 4 file sửa (main/test r104/battle_main/
+  battle_scene) exit 0; scene Main 120 frame exit 0, 0 ERROR/warning.
+- Export web exit 0: pck **28.180.196 byte, SHA-256 `53b73d9c…`**
+  (export lần 1 `1aff3c02…` trước khi thêm `weapon` vào bridge;
+  export lại sau khi thêm — chỉ +144 byte), wasm không đổi
+  `fc74679e…`, `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file
+  (cổng 8205).
+- Bridge: `BattleScene.battle_status()` thêm `"weapon"` cho từng
+  đấu sĩ (1 dòng — để browser-verify đọc được vũ khí đã chọn;
+  r92 bridge 42/42 vẫn PASS, không đổi hành vi khác).
+- Browser-verify thật (Chromium 1255 + swiftshader, 720×1280,
+  script `hidden_files/pxb-browser-verify-r104.py`, ảnh
+  `r104-prep-a.png` / `r104-prep-picked.png` / `r104-battle.png`
+  + `console-r104-a/b.json`): B mở màn chuẩn bị (bridge null =
+  chưa vào trận); click "Ghế nhựa" hàng Bạn → nút vàng ✓ + tóm
+  tắt "Bạn — Ghế nhựa (15đ, tầm 1)"; bấm "Vào trận" → trận mở,
+  bridge `ban-1 weapon=GheNhua`, `ban-2 weapon=CaKho` (mặc định
+  giữ nguyên); **0 console error / 0 pageerror / 0 failed request**.
+
+### 125.5 Push main V104 — CHUẨN BỊ XONG, CHẠY Ở VÒNG NÀY
+
+- Sync-base verify ở vòng này (head vẫn `a614cff3`, không có writer khác):
+  `main.gd` — remote = V103, local = remote + ~270 dòng (section
+  màn chuẩn bị + helper tĩnh + nối save/load + chặn input lúc
+  màn chuẩn bị mở + `_start_battle_demo` dựng đội A từ picks),
+  không mất dòng remote nào; `scripts/battle_scene.gd` — remote =
+  V93, local = remote +1 dòng (`"weapon"` trong `battle_status`);
+  4 test cũ — local = remote + helper `_open_battle` + đổi các
+  lần mở trận sang helper (battle_main: flow B mới; battle_save /
+  hold_benefits / r95: chỉ lần mở trận), không mất dòng remote
+  nào; `docs/godot-g4.md` — kiểm bằng search_code: `125. Vòng
+  104` 0 kết quả trên remote, local chỉ thêm §125 vào cuối file
+  đã push ở V103; test r104 + `.uid` vắng mặt trên remote (mới
+  hoàn toàn); `roles-qc.md` — local = remote + dòng V103
+  "CHUẨN BỊ XONG" thành "XONG, commit a614cff3" + mục V104.
+- Push 10 file: `src/godot/main.gd`,
+  `src/godot/scripts/battle_scene.gd`,
+  `src/godot/tests/g4_r104_battle_prep_test.gd`,
+  `src/godot/tests/g4_r104_battle_prep_test.gd.uid`,
+  `src/godot/tests/g4_battle_main_test.gd`,
+  `src/godot/tests/g4_battle_save_test.gd`,
+  `src/godot/tests/g4_battle_hold_benefits_test.gd`,
+  `src/godot/tests/g4_r95_hold_server_day_test.gd`,
+  `docs/godot-g4.md`, `docs/roles-qc.md` — **CHUẨN BỊ XONG,
+  CHẠY Ở VÒNG NÀY**.
+- Deploy pck `53b73d9c` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
+  'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r104 (lệch 63 vòng).
+
+### 125.6 Việc tiếp theo — Vòng 105
+
+1. Deploy pck `53b73d9c` lên gh-pages — CHƯA CHẠY, deploy vẫn chờ chủ nói
+   "đẩy tiếp". Live vẫn r41 pck `5f2a052f`; local đã tới r104 (lệch 63 vòng).
+2. G4 online thật: server `.NET 8` vẫn chưa build/chạy được trên VM
+   (không có dotnet SDK) — quyết dùng Godot headless dedicated server
+   thay .NET hay chờ máy có dotnet (xem `docs/opensource-engine.md` §3.4).
+   Server Godot nay đã đủ trade/auction/shop/chat/persistence + 4 đường
+   giao lại cho người offline (trade_completed/auction_closed/outbid +
+   trade_offer) — quyết này càng lúc càng gần.
+3. Polish G4 §1.4 còn lại: camera zoom trận; chọn đội/vũ khí trước
+   trận ĐÃ XONG ở vòng này (chọn vũ khí; chọn THÀNH VIÊN đội — đổi
+   Bạn Thân/Cô Tư bằng NPC khác — chưa có, cần quyết danh sách
+   đấu sĩ mở khóa theo tiến độ); hiệu ứng đánh/ngã sạp + animation
+   di chuyển/đánh ĐÃ CÓ (trượt + lao tới/rung + chớp đỏ + "ngã");
+   tile riêng Map003–018 ĐÃ XONG V43–59; lưu giữ sạp + Danh vọng
+   vào save ĐÃ CÓ.
+
+## 126. Vòng 105 — camera zoom trận (29/11 ~00:45–01:45)
+
+### 126.1 Chẩn đoán — lưới nhỏ giữa màn dọc, zoom đều không vừa
+
+- Polish §1.4 mục 2 + §5 mục 4 còn lại từ G4: lưới 12×9 ở tile
+  64×32 chỉ rộng ~672px, cao ~336px giữa màn 720×1280 — nhìn nhỏ
+  và thưa. Zoom đều cả lưới không vừa theo chiều ngang: 672×1,5 =
+  1008 > 720, nên zoom đều tối đa chỉ ~1,07× (vô nghĩa).
+- BattleScene vẽ trên CanvasLayer riêng (layer 2, tọa độ màn hình),
+  không bị camera zoom 1.6 của map kéo theo — nên zoom trận phải
+  là camera riêng của scene: zoom 1,6× quanh đấu sĩ đang tới lượt,
+  lưới trượt theo (như camera theo player ở map), kẹp focus để
+  lưới luôn phủ kín màn (không lộ khoảng trống).
+
+### 126.2 Sửa — camera zoom 1.6× theo đấu sĩ đang tới lượt (BattleScene)
+
+- Hằng mới: `BATTLE_ZOOM = 1.6` (cùng mức zoom camera map),
+  `BATTLE_FOCUS_SCREEN = (360,560)` (= GRID_CENTER),
+  `BATTLE_FOCUS_MIN = (249,460)`, `BATTLE_FOCUS_MAX = (471,648)`.
+  Giải từ biên lưới thế giới x 24..696, y 392..728 và vùng trống
+  màn hình x 0..720, y 150..990 (dưới HUD ~130, trên panel 1000):
+  focus_x thỏa (24−fx)×1,6+360 ≤ 0 và (696−fx)×1,6+360 ≥ 720;
+  focus_y thỏa (392−fy)×1,6+560 ≥ 150 và (728−fy)×1,6+560 ≤ 990.
+- Pép chiếu đặt trong `tile_center` / `screen_to_tile`
+  (`world_to_screen` / `screen_to_world` + `_battle_focus`):
+  mọi chỗ khác (visual_pos, click, tên, fx) chỉ gọi 2 hàm này nên
+  không đổi — HUD + panel dưới + panel kết quả giữ tọa độ màn
+  hình cũ, không zoom.
+- `_update_battle_focus()` (gọi ở `setup` + `_on_turn_changed`):
+  focus = tâm đấu sĩ đang tới lượt, kẹp trong [MIN, MAX].
+  Kích thước theo lưới × zoom: ô thoi, vòng tròn đấu sĩ (20→32),
+  vòng vàng (26), thanh HP (44→70), tên (name_dy 44/64→70/102),
+  lao tới khi đánh (28→45), vòng hỗ trợ; cỡ chữ giữ nguyên.
+- `click_screen`: cổng lưới `pos.y < 980` → `< 1000` (mép dưới
+  lưới zoom tới y~990, panel bắt đầu y=1000).
+- `fighter_name_rects`: tên đấu sĩ ở hàng dưới có thể bắt đầu
+  dưới 980 — kẹp ngay từ đầu (trước vòng chống lấn) để không bao
+  giờ chạm panel dưới, kể cả khi không chồng lấn nào.
+- Test cũ `g4_battle_names_test` cập nhật theo thiết kế mới:
+  tên đấu sĩ ở rìa được phép nằm ngoài viewport 720 (lưới trượt
+  theo camera) — chỉ khóa tên trong vùng xem của camera
+  (x −400..1120, đáy ≤ 980) + tên đấu sĩ đang đi phải gọn trong
+  màn hình; "gần đấu sĩ ≤110px" giữ nguyên.
+
+### 126.3 Test mới + hồi quy
+
+- Test mới `tests/g4_r105_battle_zoom_test.gd`: **26/26 PASS**
+  (không cần server): hằng zoom/min/max/focus-screen; focus lúc
+  setup kẹp đúng (249,460); giữa lưới không kẹp (344,552) + tâm ô
+  (5,4) về đúng tâm màn (360,560); góc (11,8)/(0,0) kẹp đúng;
+  đối ngược 108/108 ô qua zoom; lưới zoom rộng hơn màn hình
+  (≥1000px) mà mép trên ≥130, mép dưới ≤990; click qua tọa độ màn
+  hình vẫn đi/xem đúng ô; kết thúc lượt focus theo B1 về (471,632);
+  tên đấu sĩ (11,8) kẹp đúng đáy 980; world↔screen đối ngược.
+- 2 lỗi KỲ VỌNG TEST đã sửa (không phải lỗi code): focus góc
+  (0,0) là (312,460) chứ không phải (249,460) — tâm thế giới
+  (0,0) = (312,408) nên x không bị kẹp; click ô (11,8) trống trả
+  "none" — phải đặt địch ở đó trước mới "selected".
+- Test trận cũ đều PASS sau zoom: scene 43/43, names 13/13
+  (đã cập nhật bound theo §126.2), anim 24/24, main 22/22, AI
+  34/34, save 33/33, hold-benefits 30/30, r95 35/35, sim 2/2,
+  bridge 42/42, timer 31/31, double-click 9/9, player-id 25/25,
+  marketbattle 123/123.
+- Hồi quy đầy đủ **5705 check, 0 FAIL** (lần sạch thứ 24; log
+  `hidden_files/regression-2026-11-29-0045-v105.log`) — tăng 27
+  so với V104 (r105 26 + names 1).
+
+### 126.4 Export + browser-verify — pck mới `5dce4de0`
+
+- `--check-only` 3 file sửa (battle_scene/test r105/names)
+  exit 0; `--import` exit 0 (sinh `.uid` test r105); scene Main
+  120 frame exit 0, 0 ERROR/warning.
+- Export web exit 0: pck **28.188.192 byte, SHA-256 `5dce4de0…`**
+  (V104 `53b73d9c`, +7.996 byte), wasm không đổi `fc74679e…`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8206).
+- Browser-verify thật (Chromium 1255 + swiftshader, 720×1280,
+  script `hidden_files/pxb-browser-verify-r105.py`, ảnh
+  `r105-battle.png` + `console-r105.json`): B → màn chuẩn bị
+  (bridge null) → "Vào trận" → trận mở, lượt ban-1, vũ khí Chao
+  mặc định; **7/7 OK, 0 console error / 0 pageerror**.
+  Bằng chứng zoom trên ảnh thật: ô thoi vàng quanh đấu sĩ đang
+  đi rộng 108px (tile zoom 102,4 + viền — trước zoom chỉ ~70px);
+  lưới lấp đầy chiều ngang màn hình (cắt 2 mép theo đúng thiết
+  kế camera), đấu sĩ to rõ, tên không chồng. 1 lỗi ĐO đã sửa
+  trong script: khung vàng đo được gồm cả viền ô + mũi tên nên
+  rộng 108 chứ không phải đường kính vòng 83 — đổi ngưỡng đo
+  theo viền ô (95–115) rồi chạy lại 7/7.
+
+### 126.5 Push main gộp V104+V105 — CHƯA XONG (3 lần push-files bị gián đoạn do service restart)
+
+- Vòng 104 chuẩn bị push 10 file nhưng **2 lần gọi push-files
+  đều bị gián đoạn do service restart** (lần 1 dispatch không
+  hoàn tất, lần 2 manifest `/tmp` bị dọn sau restart nên lỗi
+  "No such file or directory"); kiểm tra head sau mỗi lần: vẫn
+  `a614cff3`, chưa có commit mới, sync record KHÔNG đổi; không
+  còn thẻ duyệt chờ (permissions.list_pending trống).
+- Vòng này đẩy GỘP V104+V105 (13 file) nhưng **lần gọi push-files
+  thứ 3 trong đêm cũng bị gián đoạn do service restart** — head
+  vẫn `a614cff3`, chưa có commit mới, sync record KHÔNG đổi.
+  Manifest đã chuẩn bị sẵn (13 file, 1.408.836 byte, UTF-8 hợp
+  lệ) tại `hidden_files/pxb-v104-v105-manifest.txt` (đặt ngoài
+  `/tmp` để không bị dọn khi restart); sync-base đã verify đủ
+  13/13 ở vòng này — vòng sau chỉ cần chạy lại push-files với
+  manifest này sau khi kiểm tra head vẫn `a614cff3`. Sync-base
+  đã verify (head `a614cff3`, không writer khác): `main.gd` —
+  remote không có `BATTLE_PREP_FIGHTERS` / `battle_weapon_picks`;
+  `battle_scene.gd` — remote không có `"weapon"` trong
+  `battle_status` và không có `BATTLE_ZOOM`; 4 test cũ — remote
+  không có helper `_open_battle`; `g4_battle_names_test.gd` —
+  remote không có "Vong 105"; `docs/godot-g4.md` — search_code
+  `125. Vòng 104` + `126. Vòng 105` đều 0 kết quả;
+  `docs/roles-qc.md` — local = remote + dòng V103 "XONG, commit
+  a614cff3" + mục V104/V105; test r104/r105 + `.uid` vắng mặt
+  trên remote (mới hoàn toàn).
+- Deploy pck `5dce4de0` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
+  'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r105
+  (lệch 64 vòng).
+
+### 126.6 Việc tiếp theo — Vòng 106
+
+1. Deploy pck `5dce4de0` lên gh-pages — CHƯA CHẠY, deploy vẫn chờ chủ nói
+   "đẩy tiếp". Live vẫn r41 pck `5f2a052f`; local đã tới r105 (lệch 64 vòng).
+2. G4 online thật: server `.NET 8` vẫn chưa build/chạy được trên VM
+   (không có dotnet SDK) — quyết dùng Godot headless dedicated server
+   thay .NET hay chờ máy có dotnet (xem `docs/opensource-engine.md` §3.4).
+   Server Godot nay đã đủ trade/auction/shop/chat/persistence + 4 đường
+   giao lại cho người offline (trade_completed/auction_closed/outbid +
+   trade_offer) — quyết này càng lúc càng gần.
+3. Polish G4 §1.4 còn lại: camera zoom trận ĐÃ XONG ở vòng này;
+   chọn THÀNH VIÊN đội — đổi Bạn Thân/Cô Tư bằng NPC khác — chưa có,
+   cần quyết danh sách đấu sĩ mở khóa theo tiến độ; hiệu ứng
+   đánh/ngã sạp + animation di chuyển/đánh ĐÃ CÓ (trượt + lao
+   tới/rung + chớp đỏ + "ngã"); tile riêng Map003–018 ĐÃ XONG
+   V43–59; lưu giữ sạp + Danh vọng vào save ĐÃ CÓ.
+   Theo dõi thêm sau zoom: nút chuyển xem toàn lưới (overview)
+   khi người chơi muốn thấy cả 2 đội cùng lúc — chưa có.

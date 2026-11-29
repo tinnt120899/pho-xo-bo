@@ -140,6 +140,32 @@ var battle_open := false
 ## ngay game o _advance_frame. Chi ghi khi tran ket thuc that.
 var battle_state: Dictionary = {}
 var _battle_saved := false
+## Vong 104 — chon vu khi truoc tran (man chuan bi, phim B):
+## moi dau si chon 1 trong 4 vu khi (theo PxbMarketBattle.WEAPONS);
+## picks di theo save (battle_weapon_picks), khoi phuc o
+## _apply_save_data. Truoc vong 104, vu khi hardcode trong
+## _start_battle_demo (Chao/CaKho/Loa) — khong doi duoc.
+var battle_weapon_picks: Dictionary = {}
+var _battle_prep_open := false
+var _battle_prep_layer: CanvasLayer = null
+var _battle_prep_panel: PanelContainer = null
+var _battle_prep_summary: Label = null
+var _battle_prep_buttons: Dictionary = {} # fighter_id -> {weapon_key: Button}
+
+## Doi hinh co dinh cua Doi Ban: id/ten/vai tro/chi so/vu khi mac
+## dinh. (Truoc vong 104, 3 dong nay hardcode trong
+## _start_battle_demo.)
+const BATTLE_PREP_FIGHTERS: Array = [
+	{"id": "ban-1", "name": "Bạn", "role": "Do", "weapon": "Chao",
+		"stats": {"the": 80, "tri": 40, "tam": 50}},
+	{"id": "ban-2", "name": "Bạn Thân", "role": "Xanh", "weapon": "CaKho",
+		"stats": {"the": 40, "tri": 80, "tam": 50}},
+	{"id": "ban-3", "name": "Cô Tư", "role": "Vang", "weapon": "Loa",
+		"stats": {"the": 40, "tri": 50, "tam": 80}},
+]
+## Thu tu 4 vu khi hien tren man chuan bi (khop WEAPONS).
+const BATTLE_PREP_WEAPON_ORDER: Array[String] = ["Chao", "CaKho", "GheNhua", "Loa"]
+const BATTLE_PREP_ROLE_NAMES := {"Do": "Đỏ", "Xanh": "Xanh", "Vang": "Vàng", "Tim": "Tím", "Cam": "Cam"}
 
 var _hud_map: Label
 var _hud_day: Label
@@ -219,6 +245,9 @@ func _ready() -> void:
 	var raw := FileAccess.get_file_as_string("res://data/maps.json")
 	maps_data = JSON.parse_string(raw)
 	_build_ui()
+	# Vong 104: vu khi mac dinh + dung man chuan bi tran (an san).
+	battle_weapon_picks = battle_prep_default_picks()
+	_build_battle_prep_ui()
 	_create_systems()
 	load_map(int(maps_data["start"]["map"]),
 		Vector2i(int(maps_data["start"]["x"]), int(maps_data["start"]["y"])))
@@ -465,14 +494,14 @@ func _process(delta: float) -> void:
 	# Vong 10: D-pad chi hien khi dang choi (an khi title / dien
 	# thoai / hoi thoai / tran dau mo — tranh de len panel).
 	if _dpad != null:
-		_dpad.visible = not title_open and not phone_open and not dialogue_open and not battle_open
+		_dpad.visible = not title_open and not phone_open and not dialogue_open and not battle_open and not _battle_prep_open
 	if _dbg_label != null:
 		# Vong 12: nhan debug mac dinh HIEN (xem _debug_labels_visible).
 		# Vong 14: an khi dien thoai/tran mo — nhan o (24,200) de
 		# len tieu de "Dien thoai" cua panel (panel y=216) (loi
 		# live 21/11 14:55). Sua o day vi _process dat lai
 		# visible moi frame (sua trong _open_phone se bi ghi de).
-		_dbg_label.visible = not title_open and _debug_labels_visible and not phone_open and not battle_open
+		_dbg_label.visible = not title_open and _debug_labels_visible and not phone_open and not battle_open and not _battle_prep_open
 	# Vong 11: cap nhat nhan debug MOI FRAME (ke ca khi an) —
 	# _update_dbg() truoc day chi goi tu moved_to, ma moved_to chay
 	# TRUOC khi queue pop / auto-target clear trong player._process
@@ -619,7 +648,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# physical_keycode truoc (D hoa = Shift+D van la KEY_D vat
 		# ly; ban phim khac layout van dung), keycode sau.
 		var mdir := _key_to_dir(event)
-		if mdir != Vector2i.ZERO and player != null and not battle_open:
+		if mdir != Vector2i.ZERO and player != null and not battle_open and not _battle_prep_open:
 			if event.pressed and not event.echo:
 				# Vong 10: ghi input cuoi cho nhan debug (kiem chung).
 				_last_input = {Vector2i(0, -1): "W", Vector2i(0, 1): "S", Vector2i(-1, 0): "A", Vector2i(1, 0): "D"}.get(mdir, "?")
@@ -632,8 +661,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_B and not dialogue_open and not phone_open:
 			if battle_open:
 				_close_battle()
+			elif _battle_prep_open:
+				_close_battle_prep()
 			else:
-				_start_battle_demo()
+				_open_battle_prep()
 			return
 		if battle_open:
 			return
@@ -655,7 +686,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		click_pos = event.position
 	elif event is InputEventScreenTouch and event.pressed:
 		click_pos = event.position
-	if click_pos == Vector2.INF or dialogue_open or phone_open or battle_open or iso_map == null:
+	if click_pos == Vector2.INF or dialogue_open or phone_open or battle_open or _battle_prep_open or iso_map == null:
 		return
 	# Doi toa do man hinh -> toa do the gioi (camera zoom/follow).
 	var world_pos: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * click_pos
@@ -940,14 +971,9 @@ func _start_battle_demo() -> void:
 		battle_mb.queue_free()
 		battle_mb = null
 		return
-	var team_a := {"id": "doi-ban", "name": "Đội Bạn", "fighters": [
-		PxbMarketBattle.create_fighter("ban-1", "Bạn", "Do", "Chao",
-			{"the": 80, "tri": 40, "tam": 50}, []),
-		PxbMarketBattle.create_fighter("ban-2", "Bạn Thân", "Xanh", "CaKho",
-			{"the": 40, "tri": 80, "tam": 50}, []),
-		PxbMarketBattle.create_fighter("ban-3", "Cô Tư", "Vang", "Loa",
-			{"the": 40, "tri": 50, "tam": 80}, []),
-	]}
+	# Vong 104: doi A dung tu picks o man chuan bi (mac dinh
+	# Chao/CaKho/Loa nhu cu) — khong hardcode vu khi nua.
+	var team_a := build_battle_team_a(battle_weapon_picks)
 	var team_b: Dictionary = PxbMarketBattle.seed_npc_team("doi-cho", "Đội Chợ Đầu Mối", 3)
 	var res: Dictionary = battle_mb.create_battle({
 		"teamA": team_a, "teamB": team_b,
@@ -1042,6 +1068,239 @@ func _close_battle() -> void:
 	if player != null:
 		player.input_blocked = false
 	_ui_layer.visible = true
+
+
+## --- Chuan bi tran: chon vu khi truoc tran (Vong 104) ---
+## Phim B mo man chuan bi thay vi vao thang tran demo: moi dau si
+## chon 1 trong 4 vu khi (Chao/CaKho/GheNhua/Loa, theo
+## PxbMarketBattle.WEAPONS); "Vao tran" moi goi _start_battle_demo
+## voi vu khi da chon. Picks di theo save (battle_weapon_picks).
+
+## Vu khi mac dinh tung dau si (khi save cu khong co picks).
+static func battle_prep_default_picks() -> Dictionary:
+	var out := {}
+	for f in BATTLE_PREP_FIGHTERS:
+		var fd: Dictionary = f
+		out[String(fd.get("id", ""))] = String(fd.get("weapon", "Chao"))
+	return out
+
+
+## Loc picks la: chi giu fighter co trong doi hinh + vu khi co trong
+## WEAPONS; thieu/sai thi ve mac dinh. Save cu/khong co picks ->
+## mac dinh (tuong thich nguoc).
+static func clean_battle_weapon_picks(raw) -> Dictionary:
+	var out := battle_prep_default_picks()
+	if raw == null or not (raw is Dictionary):
+		return out
+	for f in BATTLE_PREP_FIGHTERS:
+		var fd: Dictionary = f
+		var fid := String(fd.get("id", ""))
+		var w := String((raw as Dictionary).get(fid, ""))
+		if PxbMarketBattle.WEAPONS.has(w):
+			out[fid] = w
+	return out
+
+
+## Dung doi A tu picks (da loc) — _start_battle_demo dung ham nay.
+static func build_battle_team_a(picks: Dictionary) -> Dictionary:
+	var clean := clean_battle_weapon_picks(picks)
+	var fighters: Array = []
+	for f in BATTLE_PREP_FIGHTERS:
+		var fd: Dictionary = f
+		var fid := String(fd.get("id", ""))
+		fighters.append(PxbMarketBattle.create_fighter(
+			fid, String(fd.get("name", "")), String(fd.get("role", "Do")),
+			String(clean.get(fid, "Chao")),
+			(fd.get("stats", {}) as Dictionary), []))
+	return {"id": "doi-ban", "name": "Đội Bạn", "fighters": fighters}
+
+
+## Kiem tra co duoc thach dau tranh sap khong, dung mb TAM (khong
+## giu): don hold het han theo ngay neo giu sap roi hoi
+## can_challenge_now. Tra dict can_challenge_now: {ok:true} hoac
+## {ok:false, reason, holdingStallId}.
+func _battle_challenge_check() -> Dictionary:
+	var mb := PxbMarketBattle.new()
+	add_child(mb)
+	PxbMarketBattle.expire_holds(battle_state, _hold_anchor_day())
+	mb.from_data(battle_state)
+	var chk: Dictionary = mb.can_challenge_now("doi-ban", "sap-cho-dau-moi", _hold_anchor_day())
+	mb.queue_free()
+	return chk
+
+
+## Dung 1 lan o _ready: lop mo + panel chuan bi tran (an san).
+## Panel 680x~560 o y=200: tieu de + ghi chu + 3 hang dau si (nhan
+## + 4 nut vu khi) + dong tom tat lua chon + nut Vao tran/Dong.
+func _build_battle_prep_ui() -> void:
+	_battle_prep_layer = CanvasLayer.new()
+	_battle_prep_layer.layer = 2
+	_battle_prep_layer.visible = false
+	add_child(_battle_prep_layer)
+	var dim := ColorRect.new()
+	dim.position = Vector2(0, 0)
+	dim.size = Vector2(720, 1280)
+	dim.color = Color(0, 0, 0, 0.55)
+	_battle_prep_layer.add_child(dim)
+	_battle_prep_panel = PanelContainer.new()
+	_battle_prep_panel.position = Vector2(20, 200)
+	_battle_prep_panel.size = Vector2(680, 560)
+	_battle_prep_panel.add_theme_stylebox_override("panel", _phone_panel_style())
+	_battle_prep_layer.add_child(_battle_prep_panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	_battle_prep_panel.add_child(vb)
+	_mk_label(vb, font_bold, 30, Vector2.ZERO, "Chuẩn bị trận — Bụi Đời Chợ Cá")
+	var sub := _mk_label(vb, font, 22, Vector2.ZERO,
+		"Tranh sạp Chợ Đầu Mối — Đội Chợ đang giữ sạp. Chọn 1 vũ khí cho mỗi đấu sĩ rồi bấm Vào trận.")
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size = Vector2(640, 0)
+	sub.size = Vector2(640, 56)
+	for f in BATTLE_PREP_FIGHTERS:
+		var fd: Dictionary = f
+		var fid := String(fd.get("id", ""))
+		var st: Dictionary = fd.get("stats", {})
+		_mk_label(vb, font, 24, Vector2.ZERO,
+			"%s (%s) — Thể %d • Trí %d • Tâm %d" % [
+				String(fd.get("name", "")),
+				String(BATTLE_PREP_ROLE_NAMES.get(String(fd.get("role", "")), String(fd.get("role", "")))),
+				int(st.get("the", 0)), int(st.get("tri", 0)), int(st.get("tam", 0))])
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		vb.add_child(hb)
+		_battle_prep_buttons[fid] = {}
+		for wkey in BATTLE_PREP_WEAPON_ORDER:
+			var w: Dictionary = PxbMarketBattle.WEAPONS.get(wkey, {})
+			var b := Button.new()
+			b.text = String(w.get("name", wkey))
+			b.set_meta("label", String(w.get("name", wkey)))
+			_style_button(b, 20)
+			b.custom_minimum_size = Vector2(150, 56)
+			b.pressed.connect(_on_battle_prep_weapon_pressed.bind(fid, wkey))
+			hb.add_child(b)
+			(_battle_prep_buttons[fid] as Dictionary)[wkey] = b
+	_battle_prep_summary = _mk_label(vb, font, 20, Vector2.ZERO, "")
+	_battle_prep_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_battle_prep_summary.custom_minimum_size = Vector2(640, 0)
+	_battle_prep_summary.size = Vector2(640, 28)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	vb.add_child(foot)
+	var start_b := Button.new()
+	start_b.text = "Vào trận"
+	_style_button(start_b, 26)
+	start_b.custom_minimum_size = Vector2(312, 60)
+	start_b.pressed.connect(_on_battle_prep_start_pressed)
+	foot.add_child(start_b)
+	var close_b := Button.new()
+	close_b.text = "Đóng"
+	_style_button(close_b, 26)
+	close_b.custom_minimum_size = Vector2(312, 60)
+	close_b.pressed.connect(_on_battle_prep_close_pressed)
+	foot.add_child(close_b)
+	_refresh_battle_prep_buttons()
+
+
+## To mau nut vu khi dang chon (nen vang + chu nau + dau ✓);
+## nut khong chon ve lai kieu nut thuong.
+func _style_prep_weapon_button(b: Button, selected: bool) -> void:
+	_style_button(b, 20)
+	var base := String(b.get_meta("label", b.text))
+	if selected:
+		var sel := StyleBoxFlat.new()
+		sel.bg_color = Color(1.0, 0.82, 0.3, 1)
+		sel.set_corner_radius_all(10)
+		sel.border_color = Color(0.6, 0.4, 0.1, 1)
+		sel.set_border_width_all(3)
+		sel.content_margin_left = 12
+		sel.content_margin_right = 12
+		sel.content_margin_top = 8
+		sel.content_margin_bottom = 8
+		var sel_hover := sel.duplicate() as StyleBoxFlat
+		sel_hover.bg_color = Color(1.0, 0.88, 0.45, 1)
+		var sel_pressed := sel.duplicate() as StyleBoxFlat
+		sel_pressed.bg_color = Color(0.9, 0.7, 0.2, 1)
+		b.add_theme_stylebox_override("normal", sel)
+		b.add_theme_stylebox_override("hover", sel_hover)
+		b.add_theme_stylebox_override("pressed", sel_pressed)
+		b.add_theme_color_override("font_color", Color(0.25, 0.15, 0.05, 1))
+		b.text = "✓ " + base
+	else:
+		b.text = base
+
+
+## Ve lai trang thai nut + dong tom tat theo picks hien tai.
+func _refresh_battle_prep_buttons() -> void:
+	var picks := clean_battle_weapon_picks(battle_weapon_picks)
+	for fid in _battle_prep_buttons:
+		var row: Dictionary = _battle_prep_buttons[fid]
+		for wkey in row:
+			_style_prep_weapon_button(row[wkey], String(picks.get(fid, "")) == wkey)
+	_refresh_battle_prep_summary()
+
+
+func _refresh_battle_prep_summary() -> void:
+	if _battle_prep_summary == null:
+		return
+	var picks := clean_battle_weapon_picks(battle_weapon_picks)
+	var parts: Array[String] = []
+	for f in BATTLE_PREP_FIGHTERS:
+		var fd: Dictionary = f
+		var fid := String(fd.get("id", ""))
+		var w: Dictionary = PxbMarketBattle.WEAPONS.get(String(picks.get(fid, "Chao")), {})
+		parts.append("%s — %s (%dđ, tầm %d)" % [
+			String(fd.get("name", "")), String(w.get("name", "")),
+			int(w.get("dmg", 0)), int(w.get("range", 0))])
+	_battle_prep_summary.text = "Đã chọn: " + " • ".join(parts)
+
+
+func _on_battle_prep_weapon_pressed(fid: String, wkey: String) -> void:
+	if not PxbMarketBattle.WEAPONS.has(wkey):
+		return
+	if not _battle_prep_buttons.has(fid):
+		return
+	battle_weapon_picks[fid] = wkey
+	_refresh_battle_prep_buttons()
+
+
+func _open_battle_prep() -> void:
+	if _battle_prep_open or battle_open or _battle_prep_layer == null:
+		return
+	# Kiem tra chan truoc khi mo panel (giong _start_battle_demo):
+	# dang giu sap thi bao ngay, khong mo man chuan bi vo ich.
+	var chk := _battle_challenge_check()
+	if not bool(chk.get("ok", false)):
+		show_toast(_battle_block_text(str(chk.get("reason", "")), str(chk.get("holdingStallId", ""))))
+		return
+	battle_weapon_picks = clean_battle_weapon_picks(battle_weapon_picks)
+	_refresh_battle_prep_buttons()
+	_battle_prep_open = true
+	_battle_prep_layer.visible = true
+	if player != null:
+		player.input_blocked = true
+	_ui_layer.visible = false
+
+
+func _close_battle_prep() -> void:
+	if not _battle_prep_open:
+		return
+	_battle_prep_open = false
+	if _battle_prep_layer != null:
+		_battle_prep_layer.visible = false
+	if player != null:
+		player.input_blocked = false
+	_ui_layer.visible = true
+
+
+func _on_battle_prep_start_pressed() -> void:
+	if not _battle_prep_open:
+		return
+	_close_battle_prep()
+	_start_battle_demo()
+
+
+func _on_battle_prep_close_pressed() -> void:
+	_close_battle_prep()
 
 
 func _toggle_phone() -> void:
@@ -1850,6 +2109,7 @@ func acquire_tool(tool_id: String) -> Dictionary:
 func _collect_system_data() -> Dictionary:
 	return {
 		"game_day": day, "day": day, "frame": frame_idx, "fame": fame,
+		"battle_weapon_picks": battle_weapon_picks.duplicate(true),
 		"pxb_time": {"game_day": day},
 		"pxb_stats": stats.data(), "pxb_jobs": jobs.data(),
 		"pxb_hotspot": hotspot.data(), "pxb_crafting": crafting.data(),
@@ -1898,6 +2158,9 @@ func _apply_save_data(gs: Dictionary) -> void:
 		online.ws_game_day = day
 	frame_idx = clampi(int(gs.get("frame", 0)), 0, 2)
 	fame = maxi(int(gs.get("fame", 0)), 0)
+	# Vong 104: khoi phuc vu khi da chon o man chuan bi (save cu
+	# khong co khoa nay thi ve mac dinh, loc qua cleaner).
+	battle_weapon_picks = clean_battle_weapon_picks(gs.get("battle_weapon_picks", {}))
 	var sd: Dictionary = gs.get("pxb_stats", {})
 	if not sd.is_empty():
 		stats.set_stat("the", int(sd.get("the", stats.the)))

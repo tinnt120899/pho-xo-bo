@@ -171,6 +171,7 @@ func _test_near_anchor_and_bounds() -> void:
 	var rects := _rects(scene)
 	var near := true
 	var inside := true
+	var active_ok := true
 	for nr in rects:
 		var r: Rect2 = nr["rect"]
 		var f: Dictionary = mb.find_fighter(scene.battle, str(nr["id"]))
@@ -178,7 +179,14 @@ func _test_near_anchor_and_bounds() -> void:
 		# Tam nhan cach tam dau si <= 110px (day xuong toi da ~3 nac).
 		if r.get_center().distance_to(c) > 110.0:
 			near = false
-		if r.position.x < 0.0 or r.end.x > 720.0 or r.end.y > BattleScene.FIGHTER_NAME_MAX_Y:
+		# Vong 105 (camera zoom 1.6x): luoi truot theo focus nen ten
+		# dau si o ria co the nam ngoai viewport 720 — chi khoa ten
+		# trong vung xem cua camera + khong cham panel duoi.
+		if r.position.x < -400.0 or r.end.x > 1120.0 or r.end.y > BattleScene.FIGHTER_NAME_MAX_Y:
 			inside = false
+		if str(nr["id"]) == str(scene.active_fighter().get("id", "")):
+			if r.position.x < 0.0 or r.end.x > 720.0 or r.end.y > BattleScene.FIGHTER_NAME_MAX_Y:
+				active_ok = false
 	_check("ten: nhan giu gan dau si (<=110px)", near)
-	_check("ten: nhan trong man hinh + tren panel", inside)
+	_check("ten: nhan trong vung xem camera + tren panel", inside)
+	_check("ten: nhan dau si dang di nam gon trong man hinh", active_ok)

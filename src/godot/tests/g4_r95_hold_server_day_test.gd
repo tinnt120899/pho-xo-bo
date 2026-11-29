@@ -12,6 +12,10 @@ extends SceneTree
 ##     -> mua dien-thoai-cu qua server duoc gia si -10% (tra 4.500.000 thay vi
 ##     5.000.000, vi 10M -> 5,5M) -> mo tran lai bi chan (dang giu sap den ngay 24).
 ## In "G4 R95 HOLD SERVER DAY TEST: n/n PASS".
+## Vong 104: phim B mo man chuan bi (chon vu khi) thay vi vao thang
+## tran — test nay mo tran qua helper _open_battle (B + "Vao tran");
+## 2 lan B cuoi o phase 6 van giu nguyen (dong tran roi B bi chan
+## o buoc kiem tra man chuan bi).
 
 const TEST_PORT := 18796
 const SERVER_DAY := 17
@@ -52,6 +56,12 @@ func _key_b() -> void:
 	ev.pressed = true
 	ev.echo = false
 	_main._unhandled_input(ev)
+
+
+## Vong 104: phim B chi mo man chuan bi; bam "Vao tran" moi mo tran.
+func _open_battle() -> void:
+	_key_b()
+	_main._on_battle_prep_start_pressed()
 
 
 func _finish_current(winner: String) -> void:
@@ -166,7 +176,7 @@ func _phase0(now: int) -> void:
 	_check("offline: moc neo giu sap = ngay local 1", _main._hold_anchor_day() == 1)
 	_check("offline: chua noi WS", not _main.online.is_ws_connected())
 	_main._on_start_pressed()
-	_key_b()
+	_open_battle()
 	_phase = 1
 	_phase_deadline_ms = now + PHASE_TIMEOUT_MS
 
@@ -237,7 +247,7 @@ func _phase4(now: int) -> void:
 		return
 	_check("vi 10M da dong bo len server", true)
 	if not _main.battle_open:
-		_key_b()
+		_open_battle()
 		return
 	_finish_current("A")
 	# Doi 1 frame cho _on_battle_finished + goi sync chay xong.

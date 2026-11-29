@@ -28,6 +28,23 @@ const TILE_H := 32
 # Tâm lưới đặt ở (360, 560): trên là HUD trận, dưới là panel hành động.
 const GRID_CENTER := Vector2(360, 560)
 
+# Camera zoom tran (Vong 105, G4 §1.4 muc 2): luoi 12x9 o co 64x32
+# chi rong ~672px giua man 720x1280 — nhin nho va thua. Zoom 1.6x
+# (cung muc zoom camera map) quanh dau si dang toi luot, kep focus
+# de luoi luon phu kin man (khong lo khoang trong): bien luoi the
+# gioi x 24..696, y 392..728; vung trong man hinh x 0..720,
+# y 150..990 (duoi HUD ~130, tren panel 1000). Giai tu:
+# focus_x phai thoa (24-fx)*1.6+360 <= 0 va (696-fx)*1.6+360 >= 720
+# -> fx 249..471; focus_y phai thoa (392-fy)*1.6+560 >= 150 va
+# (728-fy)*1.6+560 <= 990 -> fy 460..648 (lam tron).
+# Moi toa do luoi (tile_center, screen_to_tile, visual_pos) deu qua
+# phep chieu nay nen click / ve / ten / fx deu khop nhau; HUD +
+# panel duoi + panel ket qua giu toa do man hinh cu, khong zoom.
+const BATTLE_ZOOM := 1.6
+const BATTLE_FOCUS_SCREEN := Vector2(360, 560)
+const BATTLE_FOCUS_MIN := Vector2(249, 460)
+const BATTLE_FOCUS_MAX := Vector2(471, 648)
+
 # Màu vai (đúng docs/stats.md): Đỏ Thể, Xanh Trí, Vàng Tâm,
 # Tím Kỷ, Cam Dũng, Lục Sáng.
 const ROLE_COLORS := {
@@ -56,6 +73,7 @@ var ai_enabled := false
 var ai_team := "B"
 
 var _offset := Vector2.ZERO
+var _battle_focus := Vector2(360, 560)
 var _selected_id := ""
 var _turn_elapsed := 0.0
 var _match_acc := 0.0
@@ -108,6 +126,7 @@ func setup(p_mb: PxbMarketBattle, p_battle: Dictionary, p_font: Font, p_font_bol
 		max_p = Vector2(maxf(max_p.x, p.x), maxf(max_p.y, p.y))
 	_offset = GRID_CENTER - (min_p + max_p) * 0.5
 	_selected_id = str(battle.get("activeFighterId", ""))
+	_update_battle_focus()
 	_turn_elapsed = 0.0
 	_match_acc = 0.0
 	_last_action = "Trận bắt đầu — chạm ô xanh lá để di chuyển."
@@ -125,6 +144,7 @@ func setup(p_mb: PxbMarketBattle, p_battle: Dictionary, p_font: Font, p_font_bol
 func _on_turn_changed(_fighter_id: String) -> void:
 	_turn_elapsed = 0.0
 	_selected_id = str(battle.get("activeFighterId", ""))
+	_update_battle_focus()
 	_ai_wait = 0.0
 	_ai_done_this_turn = false
 	_bridge_dirty = true
@@ -167,6 +187,7 @@ func battle_status() -> Dictionary:
 				"id": str(f.get("id", "")),
 				"team": mb.team_of(battle, f),
 				"name": str(f.get("name", "")),
+				"weapon": str(f.get("weapon", "")),
 				"x": int(f.get("x", -1)), "y": int(f.get("y", -1)),
 				"hp": int(f.get("hp", 0)), "maxHp": int(f.get("maxHp", 0)),
 				"alive": bool(f.get("alive", false)),
@@ -208,15 +229,40 @@ func _push_bridge() -> void:
 
 
 ## --- Toán lưới (cùng công thức IsoMap) ---
+## Vong 105: tile_center/screen_to_tile lam viec tren toa do MAN
+## HINH (da zoom) — moi cho khac chi goi 2 ham nay nen khong doi.
 
 static func tile_center_raw(tile: Vector2i) -> Vector2:
 	return Vector2((tile.x - tile.y) * (TILE_W / 2), (tile.x + tile.y) * (TILE_H / 2) + TILE_H / 2)
 
+## Focus camera hien tai (toa do the gioi = he cu truoc zoom).
+func battle_focus() -> Vector2:
+	return _battle_focus
+
+func battle_zoom() -> float:
+	return BATTLE_ZOOM
+
+func world_to_screen(p: Vector2) -> Vector2:
+	return (p - _battle_focus) * BATTLE_ZOOM + BATTLE_FOCUS_SCREEN
+
+func screen_to_world(p: Vector2) -> Vector2:
+	return (p - BATTLE_FOCUS_SCREEN) / BATTLE_ZOOM + _battle_focus
+
+## Focus = tam dau si dang toi luot, kep trong [MIN, MAX] de luoi
+## luon phu kin man (xem chu thich o BATTLE_FOCUS_MIN/MAX).
+func _update_battle_focus() -> void:
+	var c := Vector2(360, 560)
+	var f := active_fighter()
+	if not f.is_empty():
+		c = _offset + tile_center_raw(Vector2i(int(f["x"]), int(f["y"])))
+	_battle_focus = Vector2(clampf(c.x, BATTLE_FOCUS_MIN.x, BATTLE_FOCUS_MAX.x),
+		clampf(c.y, BATTLE_FOCUS_MIN.y, BATTLE_FOCUS_MAX.y))
+
 func tile_center(tile: Vector2i) -> Vector2:
-	return _offset + tile_center_raw(tile)
+	return world_to_screen(_offset + tile_center_raw(tile))
 
 func screen_to_tile(pos: Vector2) -> Vector2i:
-	var local := pos - _offset
+	var local := screen_to_world(pos) - _offset
 	var dx := local.x / (TILE_W / 2.0)
 	var dy := (local.y - TILE_H / 2.0) / (TILE_H / 2.0)
 	return Vector2i(int(round((dx + dy) / 2.0)), int(round((dy - dx) / 2.0)))
@@ -328,7 +374,7 @@ func fighter_draw_pos(f: Dictionary) -> Vector2:
 		var target_pos := visual_pos_of(str(_attack_fx.get("target_id", "")))
 		var to := target_pos - base
 		if to.length() > 1.0:
-			return base + to.normalized() * sin(PI * phase) * minf(28.0, to.length() * 0.45)
+			return base + to.normalized() * sin(PI * phase) * minf(28.0 * BATTLE_ZOOM, to.length() * 0.45)
 		return base
 	if str(f.get("id", "")) == str(_attack_fx.get("target_id", "")):
 		return base + Vector2(sin(float(_attack_fx.get("t", 0.0)) * 55.0) * 3.0 * (1.0 - phase), 0)
@@ -470,7 +516,7 @@ func click_screen(pos: Vector2) -> String:
 		return "ended" if end_turn_now() else "none"
 	if _close_rect.has_point(pos):
 		return "close"
-	if pos.y < 980.0:
+	if pos.y < 1000.0:
 		return click_tile(screen_to_tile(pos))
 	return "none"
 
@@ -666,8 +712,8 @@ func _draw_grid() -> void:
 		for x in range(PxbMarketBattle.GRID_W):
 			var t := Vector2i(x, y)
 			var c := tile_center(t)
-			var half_w := TILE_W / 2.0
-			var half_h := TILE_H / 2.0
+			var half_w := TILE_W / 2.0 * BATTLE_ZOOM
+			var half_h := TILE_H / 2.0 * BATTLE_ZOOM
 			var diamond := PackedVector2Array([
 				c + Vector2(0, -half_h), c + Vector2(half_w, 0),
 				c + Vector2(0, half_h), c + Vector2(-half_w, 0),
@@ -707,8 +753,13 @@ func fighter_name_rects() -> Array:
 		var c := tile_center(Vector2i(int(f["x"]), int(f["y"]))) + Vector2(0, -4)
 		var nm := str(f.get("name", ""))
 		var w := minf(120.0, font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 8.0)
-		var name_dy := 44.0 if int(f["x"]) % 2 == 0 else 64.0
+		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * BATTLE_ZOOM
 		var r := Rect2(c.x - w / 2.0, c.y + name_dy - 20.0, w, 24.0)
+		# Vong 105 (camera zoom): ten dau si o hang duoi co the bat dau
+		# duoi 980 — kep ngay tu dau (truoc vong chong lan) de khong
+		# bao gio cham panel duoi, ke ca khi khong chong lan nao.
+		if r.end.y > FIGHTER_NAME_MAX_Y:
+			r.position.y = FIGHTER_NAME_MAX_Y - r.size.y
 		out.append({"id": str(f.get("id", "")), "name": nm, "rect": r})
 	# Sắp theo y rồi x; đẩy rect chồng xuống dưới rect đã đặt.
 	var order: Array = []
@@ -754,18 +805,18 @@ func _draw_fighters() -> void:
 			col = Color(0.45, 0.45, 0.48)
 		# Vòng vàng = đang tới lượt.
 		if not act.is_empty() and str(act.get("id", "")) == str(f.get("id", "")) and is_fighting():
-			draw_circle(c, 26, Color(1, 0.85, 0.2, 0.9))
-			draw_circle(c, 26, Color(1, 0.85, 0.2, 0.25))
+			draw_circle(c, 26 * BATTLE_ZOOM, Color(1, 0.85, 0.2, 0.9))
+			draw_circle(c, 26 * BATTLE_ZOOM, Color(1, 0.85, 0.2, 0.25))
 			draw_colored_polygon(PackedVector2Array([
-				c + Vector2(-10, -34), c + Vector2(10, -34), c + Vector2(0, -22)]),
+				c + Vector2(-10, -34) * BATTLE_ZOOM, c + Vector2(10, -34) * BATTLE_ZOOM, c + Vector2(0, -22) * BATTLE_ZOOM]),
 				Color(1, 0.85, 0.2))
-		draw_circle(c, 20, col)
-		draw_arc(c, 20, 0, TAU, 32, Color(1, 1, 1, 0.9), 2.0)
+		draw_circle(c, 20 * BATTLE_ZOOM, col)
+		draw_arc(c, 20 * BATTLE_ZOOM, 0, TAU, 32, Color(1, 1, 1, 0.9), 2.0)
 		# Chớp sáng khi bị đánh: trắng, ngã thì đỏ, mờ dần theo fx.
 		if not _attack_fx.is_empty() and str(f.get("id", "")) == str(_attack_fx.get("target_id", "")):
 			var aphase := clampf(float(_attack_fx.get("t", 0.0)) / ATTACK_ANIM_SECONDS, 0.0, 1.0)
 			var flash_c := Color(1, 0.3, 0.25) if bool(_attack_fx.get("ko", false)) else Color(1, 1, 1)
-			draw_circle(c, 22, Color(flash_c, (1.0 - aphase) * 0.45))
+			draw_circle(c, 22 * BATTLE_ZOOM, Color(flash_c, (1.0 - aphase) * 0.45))
 		if not alive:
 			_text(font, c + Vector2(-60, 8), "ngã", 18, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var name_rects := fighter_name_rects()
@@ -778,11 +829,11 @@ func _draw_fighters() -> void:
 		# Thanh HP + tên. Tên lấy rect đã chống chồng (xem
 		# fighter_name_rects) — fallback giữ hành vi cũ nếu thiếu.
 		var pct := float(int(f.get("hp", 0))) / maxf(1.0, float(int(f.get("maxHp", 1))))
-		var bar := Rect2(c.x - 22, c.y - 40, 44, 7)
+		var bar := Rect2(c.x - 22.0 * BATTLE_ZOOM, c.y - 40.0 * BATTLE_ZOOM, 44.0 * BATTLE_ZOOM, 7)
 		draw_rect(bar, Color(0, 0, 0, 0.7))
 		var hp_c := Color(0.3, 0.85, 0.35) if pct > 0.5 else (Color(1, 0.75, 0.2) if pct > 0.25 else Color(1, 0.3, 0.25))
-		draw_rect(Rect2(bar.position, Vector2(44.0 * pct, 7)), hp_c)
-		var name_dy := 44.0 if int(f["x"]) % 2 == 0 else 64.0
+		draw_rect(Rect2(bar.position, Vector2(44.0 * BATTLE_ZOOM * pct, 7)), hp_c)
+		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * BATTLE_ZOOM
 		var nr: Rect2 = rect_by_id.get(str(f.get("id", "")),
 			Rect2(c.x - 60, c.y + name_dy - 20.0, 120, 24))
 		_text(font, Vector2(nr.position.x, nr.position.y + 20.0), str(f["name"]), 18,
@@ -790,8 +841,8 @@ func _draw_fighters() -> void:
 		# Vòng xanh lan ra + "+N HP" khi được hỗ trợ.
 		if not _support_fx.is_empty() and str(f.get("id", "")) == str(_support_fx.get("target_id", "")):
 			var sphase := clampf(float(_support_fx.get("t", 0.0)) / SUPPORT_ANIM_SECONDS, 0.0, 1.0)
-			draw_arc(c, 22.0 + sphase * 18.0, 0, TAU, 32, Color(0.4, 1.0, 0.5, (1.0 - sphase) * 0.8), 3.0)
-			_text(font, c + Vector2(-60, -72 - sphase * 20.0), "+%d HP" % int(_support_fx.get("healed", 0)),
+			draw_arc(c, (22.0 + sphase * 18.0) * BATTLE_ZOOM, 0, TAU, 32, Color(0.4, 1.0, 0.5, (1.0 - sphase) * 0.8), 3.0)
+			_text(font, c + Vector2(-60, -72 - sphase * 20.0) * BATTLE_ZOOM, "+%d HP" % int(_support_fx.get("healed", 0)),
 				20, Color(0.4, 1.0, 0.5, 1.0 - sphase), HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 func _draw_bottom() -> void:

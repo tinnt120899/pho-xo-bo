@@ -7,6 +7,8 @@ extends SceneTree
 ## (phi dau gia 5% con 4%), Danh vong +10 moi ngay game khi dang
 ## giu sap; het han thi het quyen loi. In "G4 BATTLE HOLD
 ## BENEFITS TEST: n/n PASS".
+## Vong 104: phim B mo man chuan bi (chon vu khi) thay vi vao thang
+## tran — test nay mo tran qua helper _open_battle (B + "Vao tran").
 
 var _frame := 0
 var _state := 0
@@ -39,6 +41,12 @@ func _key_b() -> void:
 	ev.pressed = true
 	ev.echo = false
 	_main._unhandled_input(ev)
+
+
+## Vong 104: phim B chi mo man chuan bi; bam "Vao tran" moi mo tran.
+func _open_battle() -> void:
+	_key_b()
+	_main._on_battle_prep_start_pressed()
 
 
 func _finish_current(winner: String) -> void:
@@ -119,11 +127,11 @@ func _on_frame() -> void:
 				eco2.free()
 				eco3.free()
 				_main._on_start_pressed()
-				_key_b()
+				_open_battle()
 				_state = 1
 		1:
 			if _frame >= 6:
-				_check("phim B mo tran", _main.battle_open)
+				_check("B + Vao tran mo tran", _main.battle_open)
 				_finish_current("A")
 				_state = 2
 		2:
