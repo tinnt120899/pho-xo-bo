@@ -14231,3 +14231,80 @@ cancel: người gửi không nhận được `trade_declined` /
    di chuyển/đánh ĐÃ CÓ (trượt + lao tới/rung + chớp đỏ + "ngã");
    tile riêng Map003–018 ĐÃ XONG V43–59; lưu giữ sạp + Danh vọng vào
    save ĐÃ CÓ.
+## 129. Vòng 108 — giới hạn tốc độ chat server (29/11 ~12:45–)
+
+### 129.1 Thiết kế — 5 tin / 10 giây / người (chống spam)
+
+- Server (`src/godot/server/pxb_server.gd`): hằng mới
+  `CHAT_RATE_MAX := 5`, `CHAT_RATE_WINDOW_MS := 10000`
+  (PROVISIONAL, như các hằng chat khác). Sliding window theo từng
+  peer: `_chat_rate` (peer_id → Array[int] mốc ms, chỉ RAM, không
+  persist) + `_chat_rate_notice_at` (mốc ms lần báo gần nhất).
+- `_handle_chat`: sau kiểm rỗng/quá dài, lọc mốc cũ hơn cửa sổ;
+  đủ 5 tin thì bỏ lặng (không broadcast, không vào `chat_log`),
+  `dropped_packets += 1`, `chat_rate_limited += 1`; gửi riêng
+  `{"type": "chat_rate_limited", "max": 5, "window_ms": 10000,
+  "retry_after_ms": <ms tới khi mốc cũ nhất hết hạn>}` cho người
+  gửi — tối đa 1 lần / cửa sổ để chính thông báo không thành spam.
+  Chưa đủ 5 thì ghi mốc rồi broadcast như cũ.
+- Dọn cửa sổ khi peer rời: `_handle_bye` + `_on_peer_disconnected`
+  đều `_chat_rate.erase(peer)` + `_chat_rate_notice_at.erase(peer)`
+  (nối lại = cửa sổ sạch). `data()` thêm `"chat_rate_limited"`.
+- Client (`src/godot/scripts/pxb_online.gd`): signal mới
+  `ws_chat_rate_limited(retry_after_ms)`; case `"chat_rate_limited"`
+  trong `_handle_ws_message` làm sạch `retry_after_ms` (thiếu/âm →
+  0) rồi phát signal, không ghi vào log chat.
+- Main (`main.gd`): nối signal → `_on_ws_chat_rate_limited` hiện
+  toast "Bạn đang gửi quá nhanh — chờ X giây rồi gửi lại."
+  (X = ceil ms/1000, tối thiểu 1 — cùng mẫu toast như outbid V102).
+- Không động vào: lịch sử chat (đã có V83), trade/auction/shop,
+  ledger, `.NET` fallback (vẫn giữ — xem §129.5).
+
+### 129.2 Test mới + hồi quy
+
+- Test mới `tests/g4_r108_server_chat_rate_test.gd`: **37/37 PASS**
+  lần 1 (socket WebSocket thật qua loopback, cổng 18766 + client
+  PxbOnline thật cho signal): hằng 5/10000; signal client 3500 /
+  thiếu → 0 / âm → 0; A gửi 5 tin liên nhau B nhận đủ 5 + echo đủ
+  5, `chat_count` = 5; 3 tin vượt không tới B, không echo, chỉ 1
+  `chat_rate_limited` (max 5, window 10000, retry_after trong
+  (0, 10000]), `chat_rate_limited` +3, `dropped_packets` +3,
+  `chat_count` vẫn 5; cửa sổ B độc lập (tin "b-ok" qua ngay);
+  hết cửa sổ 10s gửi lại được (`chat_count` = 7); A ngắt rồi nối
+  lại cùng player_id thì 5 tin mới đều tới B (cửa sổ đã xóa).
+- Hồi quy đầy đủ **5843 check, 0 FAIL** (lần sạch thứ 27; log
+  `hidden_files/regression-2026-11-29-1245-v108.log`) — tăng 37
+  so với V107 (r108 37). Giữa chừng runtime restart làm gián đoạn
+  lượt chạy đầu ở suite 64/136 (2804 pass, 0 fail); chạy nối tiếp
+  bằng script resume (chỉ các suite chưa có trong log) rồi tổng
+  kết từ log — không chạy lại từ đầu, không mất check nào.
+- `--check-only` 4 file (main, pxb_online, pxb_server, test r108)
+  exit 0; scene Main 120 frame exit 0, không ERROR/warning.
+
+### 129.3 Export — pck mới `60930b17`
+
+- Export web exit 0: pck **28.222.692 byte, SHA `60930b17…`**
+  (V107 `ebabd48a`, +10.068 byte), wasm không đổi `fc74679e…`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8209).
+- Không browser-verify (thay đổi server-side + toast 1 dòng theo
+  mẫu có sẵn — tiền lệ V100–V103: test headless đã dùng socket +
+  server thật).
+
+### 129.4 Push main V108 — __PUSH_STATUS__
+
+- Sync-base verify (__SYNCBASE__).
+- Push __PUSH_DETAIL__.
+- Deploy pck `60930b17` lên gh-pages vẫn CHƯA CHẠY — chờ chủ nói
+  'đẩy tiếp'. Live vẫn r41 pck `5f2a052f`; local đã tới r108 (lệch 67 vòng).
+
+### 129.5 Việc tiếp theo — Vòng 109
+
+1. Deploy pck `60930b17` lên gh-pages — CHƯA CHẠY, deploy vẫn chờ chủ nói
+   "đẩy tiếp". Live vẫn r41 pck `5f2a052f`; local đã tới r108 (lệch 67 vòng).
+2. G4 online thật: còn lại ở §17.5 là **auth player_id** (hiện tự khai)
+   + quyết dùng Godot headless dedicated server thay .NET hay chờ máy
+   có dotnet (xem `docs/opensource-engine.md` §3.4). Server Godot nay
+   đã đủ trade/auction/shop/chat/persistence + 4 đường giao lại cho
+   người offline + giới hạn tốc độ chat (V108).
+3. Polish G4 §1.4 còn lại: không còn mục nào — chọn đội/vũ khí/thành
+   viên + zoom + overview + chat rate-limit đều xong.

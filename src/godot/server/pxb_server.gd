@@ -302,6 +302,12 @@ const MAX_PLAYER_ID_LEN := 64
 const MAX_CHAT_LEN := 500
 # Chat log giữ 100 tin gần nhất — PROVISIONAL.
 const CHAT_LOG_MAX := 100
+# Giới hạn tốc độ chat — Vòng 108: tối đa 5 tin / 10 giây /
+# người (chống spam). Tin vượt bị bỏ lặng + đếm dropped_packets
+# + chat_rate_limited; server gửi riêng chat_rate_limited cho
+# người gửi (tối đa 1 lần / cửa sổ để không tự spam lại).
+const CHAT_RATE_MAX := 5
+const CHAT_RATE_WINDOW_MS := 10000
 # Tiền bù tối đa trong 1 đề nghị đổi đồ — PROVISIONAL (= giá
 # penthouse/đảo, mức tiền lớn nhất trong GDD).
 const MAX_TRADE_MONEY_VND := 100000000000
@@ -416,6 +422,13 @@ var running: bool = false
 var players: Dictionary = {}
 ## 100 tin chat gần nhất, mỗi tin như gói broadcast.
 var chat_log: Array = []
+## Vong 108: so tin chat bi chan vi gui qua nhanh (chong spam).
+var chat_rate_limited: int = 0
+## peer_id -> Array[int] moc thoi gian (ms) cac tin chat da gui
+## trong cua so hien tai (chi giu trong RAM, khong persist).
+var _chat_rate: Dictionary = {}
+## peer_id -> moc thoi gian (ms) lan gui chat_rate_limited gan nhat.
+var _chat_rate_notice_at: Dictionary = {}
 ## Số gói bỏ vì sai định dạng / sai luật — để quan sát, không crash.
 var dropped_packets: int = 0
 ## trade_id -> {trade_id, from_peer, from_player_id, to_peer,
@@ -1307,6 +1320,7 @@ func data() -> Dictionary:
 		"player_count": players.size(),
 		"players": presence_list(),
 		"chat_count": chat_log.size(),
+		"chat_rate_limited": chat_rate_limited,
 		"trade_pending": trades.size(),
 		"trade_completed_count": trade_log.size(),
 		"trade_undelivered": _trade_pending.size(),
@@ -1435,6 +1449,30 @@ func _handle_chat(from_peer: int, msg: Dictionary) -> void:
 	if text.is_empty() or text.length() > MAX_CHAT_LEN:
 		dropped_packets += 1
 		return
+	# Vong 108: gioi han toc do chat — 5 tin / 10 giay / nguoi.
+	# Tin vuot bi bo lang (khong broadcast, khong vao chat_log);
+	# bao rieng cho nguoi gui toi da 1 lan / cua so.
+	var now_ms := _now_ms()
+	var stamps: Array = _chat_rate.get(from_peer, [])
+	var fresh: Array = []
+	for t in stamps:
+		if now_ms - int(t) < CHAT_RATE_WINDOW_MS:
+			fresh.append(int(t))
+	if fresh.size() >= CHAT_RATE_MAX:
+		dropped_packets += 1
+		chat_rate_limited += 1
+		_chat_rate[from_peer] = fresh
+		var last_notice := int(_chat_rate_notice_at.get(
+			from_peer, -CHAT_RATE_WINDOW_MS - 1))
+		if now_ms - last_notice >= CHAT_RATE_WINDOW_MS:
+			_chat_rate_notice_at[from_peer] = now_ms
+			var retry_after := CHAT_RATE_WINDOW_MS - (now_ms - int(fresh[0]))
+			_send_to(from_peer, {"type": "chat_rate_limited",
+				"max": CHAT_RATE_MAX, "window_ms": CHAT_RATE_WINDOW_MS,
+				"retry_after_ms": maxi(retry_after, 0)})
+		return
+	fresh.append(now_ms)
+	_chat_rate[from_peer] = fresh
 	var info: Dictionary = players[from_peer]
 	var chat_msg := {
 		"type": "chat",
@@ -2891,6 +2929,8 @@ func _handle_bye(from_peer: int) -> void:
 	_cancel_auctions_for_peer(from_peer, "nguoi-ban-mat-ket-noi")
 	var player_id := String(players[from_peer]["player_id"])
 	players.erase(from_peer)
+	_chat_rate.erase(from_peer)
+	_chat_rate_notice_at.erase(from_peer)
 	_broadcast({"type": "presence", "players": presence_list()})
 	peer_left.emit(from_peer, player_id)
 
@@ -2910,5 +2950,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_cancel_auctions_for_peer(peer_id, "nguoi-ban-mat-ket-noi")
 	var player_id := String(players[peer_id]["player_id"])
 	players.erase(peer_id)
+	_chat_rate.erase(peer_id)
+	_chat_rate_notice_at.erase(peer_id)
 	_broadcast({"type": "presence", "players": presence_list()})
 	peer_left.emit(peer_id, player_id)

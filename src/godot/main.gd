@@ -365,6 +365,8 @@ func _create_systems() -> void:
 	# Vong 102: tin rieng khi minh bi vuot gia (ke ca nhan lai
 	# luc hello sau khi offline).
 	online.ws_auction_outbid.connect(_on_ws_auction_outbid)
+	# Vong 108: server chan chat vi gui qua nhanh — bao bang toast.
+	online.ws_chat_rate_limited.connect(_on_ws_chat_rate_limited)
 	online.ws_auction_list.connect(_on_ws_auction_list)
 	online.ws_auction_cancelled.connect(_on_ws_auction_cancelled)
 	online.ws_auction_error.connect(_on_ws_auction_error)
@@ -3396,6 +3398,13 @@ func _on_ws_auction_outbid(auction: Dictionary, old_bid: int, old_bidder_player_
 	show_toast("Bạn đã bị vượt giá %s — giá mới %sđ (giá cũ của bạn %sđ)." % [
 		item_name, _fmt_vnd(int(auction.get("current_bid", 0))), _fmt_vnd(old_bid)])
 	_refresh_phone()
+
+
+# Vong 108: server chan chat vi gui qua nhanh (5 tin / 10 giay)
+# — bao ro so giay phai cho, khong ghi vao log chat.
+func _on_ws_chat_rate_limited(retry_after_ms: int) -> void:
+	var secs := maxi((retry_after_ms + 999) / 1000, 1)
+	show_toast("Bạn đang gửi quá nhanh — chờ %d giây rồi gửi lại." % secs)
 
 
 func _on_ws_auction_list(_auctions: Array) -> void:

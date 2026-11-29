@@ -219,6 +219,9 @@ signal ws_chat_received(msg: Dictionary)
 ## gửi lại 100 tin gần nhất đã persist qua restart; Main nối signal
 ## này từ vòng 85 để làm tươi tab Tin nhắn ngay khi lịch sử về).
 signal ws_chat_history_received(messages: Array)
+## Phát khi server chặn 1 tin chat vì gửi quá nhanh (vòng 108 —
+## giới hạn 5 tin / 10 giây); kèm số ms phải chờ trước khi gửi lại.
+signal ws_chat_rate_limited(retry_after_ms: int)
 ## Phát khi nhận 1 đề nghị đổi đồ (mình là người nhận).
 signal ws_trade_offer_received(offer: Dictionary)
 ## Phát khi đề nghị mình gửi đã tới server (có trade_id).
@@ -948,6 +951,14 @@ func _handle_ws_message(msg: Dictionary) -> void:
 					clean_hist.append(clean_item)
 			if not clean_hist.is_empty():
 				ws_chat_history_received.emit(clean_hist)
+		"chat_rate_limited":
+			# Vong 108: server chan tin vi gui qua nhanh — chi bao
+			# Main hien toast, khong ghi vao log chat.
+			var retry_raw: Variant = msg.get("retry_after_ms", 0)
+			var retry_ms := 0
+			if retry_raw is int or retry_raw is float:
+				retry_ms = maxi(int(retry_raw), 0)
+			ws_chat_rate_limited.emit(retry_ms)
 		"trade_offer":
 			var offer := _clean_trade(msg)
 			if offer.is_empty():
