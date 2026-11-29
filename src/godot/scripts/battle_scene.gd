@@ -10,6 +10,7 @@ extends Node2D
 ## trợ (+12 HP); nút "Kết thúc lượt" hoặc hết 10s thì chuyển lượt.
 ## Đồng hồ trận 180s — hết giờ thắng bằng tổng % HP (đúng luật).
 ## Phím B (Main xử lý) đóng scene, trở lại map.
+## Phím O / nút "Toàn lưới" (Vòng 106) chuyển xem toàn lưới.
 ##
 ## Scene chạy trên CanvasLayer riêng (layer 2, trên HUD) nên vẽ theo
 ## tọa độ màn hình 720×1280, không bị camera zoom 1.6 kéo theo.
@@ -44,6 +45,14 @@ const BATTLE_ZOOM := 1.6
 const BATTLE_FOCUS_SCREEN := Vector2(360, 560)
 const BATTLE_FOCUS_MIN := Vector2(249, 460)
 const BATTLE_FOCUS_MAX := Vector2(471, 648)
+
+# Xem toan luoi (Vong 106, G4 §1.4 muc 2): sau zoom 1.6x chi thay
+# 1 vung quanh dau si dang toi luot — muon thay ca 2 doi cung luc
+# thi bat overview: zoom 1.0, focus = tam luoi (360,560). Luoi the
+# gioi rong 672 (x 24..696), cao 336+32 (y 392..728) — vua gon
+# trong man 720x1280, duoi HUD (y>=130) va tren panel (y<=990).
+const OVERVIEW_ZOOM := 1.0
+const OVERVIEW_FOCUS := Vector2(360, 560)
 
 # Màu vai (đúng docs/stats.md): Đỏ Thể, Xanh Trí, Vàng Tâm,
 # Tím Kỷ, Cam Dũng, Lục Sáng.
@@ -82,6 +91,12 @@ var _ai_wait := 0.0
 var _ai_done_this_turn := false
 var _end_rect := Rect2(16, 1120, 330, 70)
 var _close_rect := Rect2(374, 1120, 330, 70)
+## Nut xem toan luoi (Vong 106): goc tren-phai, tren tieu de, khong
+## cham vung luoi (luoi cao nhat y ~300 sau zoom / ~392 o overview).
+var _overview_rect := Rect2(540, 20, 164, 52)
+## Dang xem toan luoi (zoom 1.0, focus tam luoi) hay can canh
+## (zoom 1.6, focus theo dau si dang toi luot).
+var _overview := false
 
 ## Cầu nối trạng thái trận ra JS (Vòng 92) — xem battle_status().
 var _bridge_dirty := false
@@ -216,6 +231,8 @@ func battle_status() -> Dictionary:
 		"hp_b_pct": (mb.team_hp_percent(battle, "B") if mb != null else 0.0),
 		"last_action": _last_action,
 		"result_text": (result_text() if over else ""),
+		"overview": _overview,
+		"zoom": _zoom(),
 		"reachable": reach,
 		"attackable": atk,
 		"fighters": fighters,
@@ -239,18 +256,54 @@ static func tile_center_raw(tile: Vector2i) -> Vector2:
 func battle_focus() -> Vector2:
 	return _battle_focus
 
+## Zoom hien tai: 1.0 khi xem toan luoi, 1.6 khi can canh.
+func _zoom() -> float:
+	return OVERVIEW_ZOOM if _overview else BATTLE_ZOOM
+
 func battle_zoom() -> float:
-	return BATTLE_ZOOM
+	return _zoom()
+
+## Dang xem toan luoi khong — test + bridge doc.
+func is_overview() -> bool:
+	return _overview
+
+## Rect nut "Toan luoi" — test click qua toa do man hinh.
+func overview_rect() -> Rect2:
+	return _overview_rect
+
+## Bat/tat xem toan luoi. Bat: focus ve tam luoi; tat: focus theo
+## lai dau si dang toi luot. Snap vi tri ve de dau si khong truot
+## ngang man hinh khi doi zoom (vi tri ve dang o he cu).
+func set_overview(v: bool) -> void:
+	if _overview == v:
+		return
+	_overview = v
+	if _overview:
+		_battle_focus = OVERVIEW_FOCUS
+	else:
+		_update_battle_focus()
+	snap_visual_pos()
+	_bridge_dirty = true
+	queue_redraw()
+
+## Doi che do xem, tra ve trang thai moi.
+func toggle_overview() -> bool:
+	set_overview(not _overview)
+	return _overview
 
 func world_to_screen(p: Vector2) -> Vector2:
-	return (p - _battle_focus) * BATTLE_ZOOM + BATTLE_FOCUS_SCREEN
+	return (p - _battle_focus) * _zoom() + BATTLE_FOCUS_SCREEN
 
 func screen_to_world(p: Vector2) -> Vector2:
-	return (p - BATTLE_FOCUS_SCREEN) / BATTLE_ZOOM + _battle_focus
+	return (p - BATTLE_FOCUS_SCREEN) / _zoom() + _battle_focus
 
 ## Focus = tam dau si dang toi luot, kep trong [MIN, MAX] de luoi
 ## luon phu kin man (xem chu thich o BATTLE_FOCUS_MIN/MAX).
+## Dang overview thi focus giu tam luoi, khong chay theo luot.
 func _update_battle_focus() -> void:
+	if _overview:
+		_battle_focus = OVERVIEW_FOCUS
+		return
 	var c := Vector2(360, 560)
 	var f := active_fighter()
 	if not f.is_empty():
@@ -374,7 +427,7 @@ func fighter_draw_pos(f: Dictionary) -> Vector2:
 		var target_pos := visual_pos_of(str(_attack_fx.get("target_id", "")))
 		var to := target_pos - base
 		if to.length() > 1.0:
-			return base + to.normalized() * sin(PI * phase) * minf(28.0 * BATTLE_ZOOM, to.length() * 0.45)
+			return base + to.normalized() * sin(PI * phase) * minf(28.0 * _zoom(), to.length() * 0.45)
 		return base
 	if str(f.get("id", "")) == str(_attack_fx.get("target_id", "")):
 		return base + Vector2(sin(float(_attack_fx.get("t", 0.0)) * 55.0) * 3.0 * (1.0 - phase), 0)
@@ -442,7 +495,7 @@ func _update_visual_pos(delta: float) -> void:
 
 ## --- Hành động (gọi từ click/chạm hoặc test) ---
 ## Trả: "moved" | "attacked" | "supported" | "selected" | "ended" |
-## "close" | "none".
+## "overview" | "close" | "none".
 
 func click_tile(tile: Vector2i) -> String:
 	if not is_fighting() or mb == null:
@@ -516,12 +569,21 @@ func click_screen(pos: Vector2) -> String:
 		return "ended" if end_turn_now() else "none"
 	if _close_rect.has_point(pos):
 		return "close"
+	if _overview_rect.has_point(pos):
+		toggle_overview()
+		return "overview"
 	if pos.y < 1000.0:
 		return click_tile(screen_to_tile(pos))
 	return "none"
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Vong 106: phim O doi xem toan luoi / can canh. Main khong
+	# chan phim nay khi tran mo (chi B dong tran, con lai return
+	# som ma khong accept_event) nen scene nhan duoc su kien.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O:
+		toggle_overview()
+		return
 	var click_pos := Vector2.INF
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		click_pos = event.position
@@ -696,11 +758,21 @@ func _draw() -> void:
 	_text(font, Vector2(24, 126), "Vòng %d/12  •  Lượt còn %ds  •  Trận còn %s" % [
 		int(battle.get("round", 1)), int(ceil(turn_seconds_left())), _fmt_clock(match_seconds_left())],
 		26, turn_c)
+	_draw_overview_button()
 	_draw_grid()
 	_draw_fighters()
 	_draw_bottom()
 	if not is_fighting():
 		_draw_result()
+
+## Nut "Toan luoi / Can canh" (Vong 106): goc tren-phai, nhan doi
+## theo che do; mau dam hon khi dang overview de biet trang thai.
+func _draw_overview_button() -> void:
+	var label := "Cận cảnh (O)" if _overview else "Toàn lưới (O)"
+	draw_rect(_overview_rect, Color(0.16, 0.32, 0.5) if _overview else Color(0.2, 0.45, 0.75))
+	draw_rect(_overview_rect, Color(1, 1, 1, 0.7), false, 2.0)
+	_text(font_bold, _overview_rect.position + Vector2(0, 36), label, 22, Color(1, 1, 1),
+		HORIZONTAL_ALIGNMENT_CENTER, int(_overview_rect.size.x))
 
 func _draw_grid() -> void:
 	var reach := reachable_tiles()
@@ -712,8 +784,8 @@ func _draw_grid() -> void:
 		for x in range(PxbMarketBattle.GRID_W):
 			var t := Vector2i(x, y)
 			var c := tile_center(t)
-			var half_w := TILE_W / 2.0 * BATTLE_ZOOM
-			var half_h := TILE_H / 2.0 * BATTLE_ZOOM
+			var half_w := TILE_W / 2.0 * _zoom()
+			var half_h := TILE_H / 2.0 * _zoom()
 			var diamond := PackedVector2Array([
 				c + Vector2(0, -half_h), c + Vector2(half_w, 0),
 				c + Vector2(0, half_h), c + Vector2(-half_w, 0),
@@ -753,7 +825,7 @@ func fighter_name_rects() -> Array:
 		var c := tile_center(Vector2i(int(f["x"]), int(f["y"]))) + Vector2(0, -4)
 		var nm := str(f.get("name", ""))
 		var w := minf(120.0, font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 8.0)
-		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * BATTLE_ZOOM
+		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * _zoom()
 		var r := Rect2(c.x - w / 2.0, c.y + name_dy - 20.0, w, 24.0)
 		# Vong 105 (camera zoom): ten dau si o hang duoi co the bat dau
 		# duoi 980 — kep ngay tu dau (truoc vong chong lan) de khong
@@ -805,18 +877,18 @@ func _draw_fighters() -> void:
 			col = Color(0.45, 0.45, 0.48)
 		# Vòng vàng = đang tới lượt.
 		if not act.is_empty() and str(act.get("id", "")) == str(f.get("id", "")) and is_fighting():
-			draw_circle(c, 26 * BATTLE_ZOOM, Color(1, 0.85, 0.2, 0.9))
-			draw_circle(c, 26 * BATTLE_ZOOM, Color(1, 0.85, 0.2, 0.25))
+			draw_circle(c, 26 * _zoom(), Color(1, 0.85, 0.2, 0.9))
+			draw_circle(c, 26 * _zoom(), Color(1, 0.85, 0.2, 0.25))
 			draw_colored_polygon(PackedVector2Array([
-				c + Vector2(-10, -34) * BATTLE_ZOOM, c + Vector2(10, -34) * BATTLE_ZOOM, c + Vector2(0, -22) * BATTLE_ZOOM]),
+				c + Vector2(-10, -34) * _zoom(), c + Vector2(10, -34) * _zoom(), c + Vector2(0, -22) * _zoom()]),
 				Color(1, 0.85, 0.2))
-		draw_circle(c, 20 * BATTLE_ZOOM, col)
-		draw_arc(c, 20 * BATTLE_ZOOM, 0, TAU, 32, Color(1, 1, 1, 0.9), 2.0)
+		draw_circle(c, 20 * _zoom(), col)
+		draw_arc(c, 20 * _zoom(), 0, TAU, 32, Color(1, 1, 1, 0.9), 2.0)
 		# Chớp sáng khi bị đánh: trắng, ngã thì đỏ, mờ dần theo fx.
 		if not _attack_fx.is_empty() and str(f.get("id", "")) == str(_attack_fx.get("target_id", "")):
 			var aphase := clampf(float(_attack_fx.get("t", 0.0)) / ATTACK_ANIM_SECONDS, 0.0, 1.0)
 			var flash_c := Color(1, 0.3, 0.25) if bool(_attack_fx.get("ko", false)) else Color(1, 1, 1)
-			draw_circle(c, 22 * BATTLE_ZOOM, Color(flash_c, (1.0 - aphase) * 0.45))
+			draw_circle(c, 22 * _zoom(), Color(flash_c, (1.0 - aphase) * 0.45))
 		if not alive:
 			_text(font, c + Vector2(-60, 8), "ngã", 18, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var name_rects := fighter_name_rects()
@@ -829,11 +901,11 @@ func _draw_fighters() -> void:
 		# Thanh HP + tên. Tên lấy rect đã chống chồng (xem
 		# fighter_name_rects) — fallback giữ hành vi cũ nếu thiếu.
 		var pct := float(int(f.get("hp", 0))) / maxf(1.0, float(int(f.get("maxHp", 1))))
-		var bar := Rect2(c.x - 22.0 * BATTLE_ZOOM, c.y - 40.0 * BATTLE_ZOOM, 44.0 * BATTLE_ZOOM, 7)
+		var bar := Rect2(c.x - 22.0 * _zoom(), c.y - 40.0 * _zoom(), 44.0 * _zoom(), 7)
 		draw_rect(bar, Color(0, 0, 0, 0.7))
 		var hp_c := Color(0.3, 0.85, 0.35) if pct > 0.5 else (Color(1, 0.75, 0.2) if pct > 0.25 else Color(1, 0.3, 0.25))
-		draw_rect(Rect2(bar.position, Vector2(44.0 * BATTLE_ZOOM * pct, 7)), hp_c)
-		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * BATTLE_ZOOM
+		draw_rect(Rect2(bar.position, Vector2(44.0 * _zoom() * pct, 7)), hp_c)
+		var name_dy := (44.0 if int(f["x"]) % 2 == 0 else 64.0) * _zoom()
 		var nr: Rect2 = rect_by_id.get(str(f.get("id", "")),
 			Rect2(c.x - 60, c.y + name_dy - 20.0, 120, 24))
 		_text(font, Vector2(nr.position.x, nr.position.y + 20.0), str(f["name"]), 18,
@@ -841,8 +913,8 @@ func _draw_fighters() -> void:
 		# Vòng xanh lan ra + "+N HP" khi được hỗ trợ.
 		if not _support_fx.is_empty() and str(f.get("id", "")) == str(_support_fx.get("target_id", "")):
 			var sphase := clampf(float(_support_fx.get("t", 0.0)) / SUPPORT_ANIM_SECONDS, 0.0, 1.0)
-			draw_arc(c, (22.0 + sphase * 18.0) * BATTLE_ZOOM, 0, TAU, 32, Color(0.4, 1.0, 0.5, (1.0 - sphase) * 0.8), 3.0)
-			_text(font, c + Vector2(-60, -72 - sphase * 20.0) * BATTLE_ZOOM, "+%d HP" % int(_support_fx.get("healed", 0)),
+			draw_arc(c, (22.0 + sphase * 18.0) * _zoom(), 0, TAU, 32, Color(0.4, 1.0, 0.5, (1.0 - sphase) * 0.8), 3.0)
+			_text(font, c + Vector2(-60, -72 - sphase * 20.0) * _zoom(), "+%d HP" % int(_support_fx.get("healed", 0)),
 				20, Color(0.4, 1.0, 0.5, 1.0 - sphase), HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 func _draw_bottom() -> void:
