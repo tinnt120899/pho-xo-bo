@@ -44,11 +44,16 @@ hạn 5 tin/10 giây/người, vòng 108),
 `ledger_sync`, `shop_buy`/`shop_sell`, `gift`, `bye`. Client web bắt buộc
 WebSocket (trình duyệt không mở được UDP thô).
 
-## Login thật (vòng 111)
+## Login thật (vòng 111, salt ngẫu nhiên vòng 112)
 
 - Đăng ký id mới **bắt buộc có mật khẩu 4..64 ký tự** (`password` kèm `hello`).
-  Server chỉ lưu SHA-256 của `"player_id:password"` (muối là player_id) trong
-  state file key `auth_passwords` — không lưu plaintext, không log mật khẩu.
+  Server chỉ lưu entry `{"salt": <32 ký tự hex ngẫu nhiên riêng>, "hash":
+  SHA-256 của "salt:player_id:password"}` trong state file key
+  `auth_passwords` — không lưu plaintext, không log mật khẩu. Hai id dùng
+  chung mật khẩu vẫn cho 2 hash khác nhau (salt khác nhau). Entry cũ dạng
+  String (vòng 111, hash của `"player_id:password"`) vẫn đăng nhập được và
+  tự nâng cấp lên dạng salted ngay khi chủ id nhập đúng mật khẩu; nhập sai
+  thì không nâng cấp.
 - Hello lại khi id đang offline: token đúng thì vào thẳng; token sai/thiếu thì
   phải có mật khẩu đúng mới được xoay token mới — mật khẩu sai/thiếu thì
   `auth-sai` và token cũ vẫn dùng được (bịt hẳn khe hở vòng 109).

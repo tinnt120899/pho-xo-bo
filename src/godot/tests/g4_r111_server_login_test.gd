@@ -470,9 +470,14 @@ func _phase5(now: int) -> void:
 			if parsed is Dictionary:
 				var raw: Dictionary = parsed
 				var auth_pw: Dictionary = raw.get("auth_passwords", {})
-				_check("state file luu dung hash cua player-a",
-					String(auth_pw.get("player-a", "")) == PxbServer._password_hash("player-a", "mat-khau-a"),
-					str(auth_pw.get("player-a", "")))
+				# Vong 112: entry luu dang salted {"salt","hash"} —
+				# hash phai khop salt rieng + player_id + password.
+				var entry_a: Variant = auth_pw.get("player-a", {})
+				_check("state file luu dung entry salted cua player-a",
+					entry_a is Dictionary \
+					and PxbServer._valid_password_entry(entry_a as Dictionary) \
+					and String((entry_a as Dictionary).get("hash", "")) == PxbServer._salted_password_hash(String((entry_a as Dictionary).get("salt", "")), "player-a", "mat-khau-a"),
+					str(entry_a))
 				auth_pw["id-xau"] = "xyz"
 				auth_pw[""] = PxbServer._password_hash("id-xau", "mat-khau-x")
 				auth_pw["id-hoa"] = PxbServer._password_hash("player-a", "mat-khau-a").to_upper()

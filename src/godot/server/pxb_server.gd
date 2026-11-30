@@ -16,7 +16,8 @@ extends Node
 ##       Vong 109 (auth): them "auth_token":"..." (khong bat buoc).
 ##       Vong 111 (login that): them "password":"..." (mat khau
 ##       dang ky / dang nhap — chi gui qua WS, server chi luu
-##       SHA-256 co muoi bang player_id, khong luu plaintext).
+##       SHA-256 co muoi ngau nhien rieng (vong 112), khong luu
+##       plaintext).
 ##       - Id chua co: dang ky moi — BAT BUOC co password 4..64
 ##         ky tu (thieu / ngan qua / dai qua → error "auth-sai");
 ##         server luu hash mat khau + cap token moi tra lai trong
@@ -353,13 +354,15 @@ const MAX_PLAYER_ID_LEN := 64
 # xoay token — vong 111). So token toi da = so nguoi co ledger
 # (LEDGER_MAX_PLAYERS = 256).
 const AUTH_TOKEN_LEN := 32
-# Mat khau login (vong 111): 4..64 ky tu luc dang ky id moi
-# (bat buoc). Server chi luu SHA-256 (64 ky tu hex) cua
-# "player_id:password" — muoi la player_id, khong luu plaintext;
-# chua co salt ngau nhien rieng / het han / khoa sau n lan sai.
+# Mat khau login (vong 111, salt ngau nhien vong 112): 4..64 ky
+# tu luc dang ky id moi (bat buoc). Server chi luu entry
+# {"salt": <32 ky tu hex ngau nhien rieng>, "hash": SHA-256
+# (64 ky tu hex) cua "salt:player_id:password"} — khong luu
+# plaintext; chua co het han / khoa sau n lan sai.
 const AUTH_PASSWORD_MIN_LEN := 4
 const AUTH_PASSWORD_MAX_LEN := 64
 const AUTH_PASSWORD_HASH_LEN := 64
+const AUTH_PASSWORD_SALT_LEN := 32
 # Chat tối đa 500 ký tự — PROVISIONAL.
 const MAX_CHAT_LEN := 500
 # Chat log giữ 100 tin gần nhất — PROVISIONAL.
@@ -489,12 +492,18 @@ var players: Dictionary = {}
 ## save/load_state) — doi token sau restart thi client cu khong
 ## vao lai duoc.
 var _auth_tokens: Dictionary = {}
-## Vong 111: so mat khau login — player_id -> SHA-256 hex (64 ky
-## tu) cua "player_id:password". Chi luu hash (khong luu plaintext);
-## id dang ky truoc vong 111 chua co entry o day (xem _handle_hello
-## — di tru: hello khong token kem password hop le thi dat mat khau
-## 1 lan). PERSIST qua restart (key "auth_passwords" trong state
-## file, cleaner giong auth_tokens).
+## Vong 111: so mat khau login — player_id -> entry
+## {"salt": <32 ky tu hex>, "hash": <64 ky tu hex>} (vong 112:
+## hash = SHA-256 cua "salt:player_id:password", salt ngau nhien
+## rieng moi id — 2 id cung mat khau cho 2 hash khac nhau).
+## Entry cu dang String (hash SHA-256 cua "player_id:password",
+## vong 111) van duoc chap nhan luc nap + verify, va tu nang cap
+## len dang salted ngay khi chu id dang nhap dung mat khau (xem
+## _password_matches / _store_password). Chi luu hash (khong luu
+## plaintext); id dang ky truoc vong 111 chua co entry o day (xem
+## _handle_hello — di tru: hello khong token kem password hop le
+## thi dat mat khau 1 lan). PERSIST qua restart (key
+## "auth_passwords" trong state file, cleaner giong auth_tokens).
 var _auth_passwords: Dictionary = {}
 ## 100 tin chat gần nhất, mỗi tin như gói broadcast.
 var chat_log: Array = []
@@ -678,7 +687,8 @@ func save_state() -> Dictionary:
 		"outbid_pending": _outbid_pending.duplicate(true),
 		# Vong 109: so dang ky auth (player_id -> token).
 		"auth_tokens": _auth_tokens.duplicate(true),
-		# Vong 111: so mat khau login (player_id -> SHA-256 hex).
+		# Vong 112: so mat khau login (player_id -> entry salted
+		# {"salt","hash"}; entry cu dang String van luu nguyen).
 		"auth_passwords": _auth_passwords.duplicate(true),
 	}
 	var text := JSON.stringify(state)
@@ -866,10 +876,14 @@ func load_state() -> Dictionary:
 			if not (tok_raw is String) or not _valid_auth_token(String(tok_raw)):
 				continue
 			new_auth[pid_str] = String(tok_raw)
-	# Vong 111: nap so mat khau login — cleaner giong auth_tokens:
-	# chi giu id hop le + hash dung dinh dang 64 ky tu hex thuong;
-	# hash sai thi bo entry do (id do ve dang "chua co mat khau" —
-	# hello khong token kem password hop le se dat mat khau moi).
+	# Vong 111: nap so mat khau login — cleaner giong auth_tokens.
+	# Vong 112: chap nhan 2 dang entry — dang salted moi
+	# {"salt": <32 hex>, "hash": <64 hex>} va dang cu String
+	# (hash SHA-256 cua "player_id:password", vong 111, se tu
+	# nang cap luc chu id dang nhap dung — xem _handle_hello).
+	# Chi giu id hop le + entry dung dinh dang; entry sai thi bo
+	# (id do ve dang "chua co mat khau" — hello khong token kem
+	# password hop le se dat mat khau moi).
 	var new_pw := {}
 	var raw_pw: Variant = raw.get("auth_passwords", {})
 	if raw_pw is Dictionary:
@@ -877,12 +891,19 @@ func load_state() -> Dictionary:
 			if new_pw.size() >= LEDGER_MAX_PLAYERS:
 				break
 			var pid_str2 := String(pid)
-			var hash_raw: Variant = (raw_pw as Dictionary)[pid]
+			var entry_raw: Variant = (raw_pw as Dictionary)[pid]
 			if pid_str2.is_empty() or pid_str2.length() > MAX_PLAYER_ID_LEN:
 				continue
-			if not (hash_raw is String) or not _valid_password_hash(String(hash_raw)):
+			if entry_raw is String:
+				if not _valid_password_hash(String(entry_raw)):
+					continue
+				new_pw[pid_str2] = String(entry_raw)
+			elif entry_raw is Dictionary:
+				if not _valid_password_entry(entry_raw as Dictionary):
+					continue
+				new_pw[pid_str2] = (entry_raw as Dictionary).duplicate(true)
+			else:
 				continue
-			new_pw[pid_str2] = String(hash_raw)
 	_server_day_base = int(base_raw)
 	_server_day_started_ms = int(started_raw)
 	ledger = new_ledger
@@ -1558,6 +1579,7 @@ static func _valid_password(password: String) -> bool:
 # Vong 111: hash mat khau de luu — SHA-256 cua "player_id:password"
 # (muoi la player_id, chong tra bang rainbow chung cho nhieu id).
 # Chi luu hash nay, khong bao gio luu / log plaintext.
+# GIU LAI cho di tru vong 111: verify + nang cap entry cu.
 static func _password_hash(player_id: String, password: String) -> String:
 	return (player_id + ":" + password).sha256_text()
 
@@ -1571,6 +1593,71 @@ static func _valid_password_hash(hash: String) -> bool:
 		if not ((c >= "0" and c <= "9") or (c >= "a" and c <= "f")):
 			return false
 	return true
+
+
+# Vong 112: salt ngau nhien rieng — 16 byte Crypto (giong token)
+# -> 32 ky tu hex thuong. Moi lan dat / nang cap mat khau sinh
+# salt moi, khong tai dung.
+static func _new_password_salt() -> String:
+	var crypto := Crypto.new()
+	return crypto.generate_random_bytes(AUTH_PASSWORD_SALT_LEN / 2).hex_encode()
+
+
+# Vong 112: hash salted — SHA-256 cua "salt:player_id:password".
+static func _salted_password_hash(salt: String, player_id: String, password: String) -> String:
+	return (salt + ":" + player_id + ":" + password).sha256_text()
+
+
+# Vong 112: salt hop le — dung 32 ky tu hex thuong.
+static func _valid_password_salt(salt: String) -> bool:
+	if salt.length() != AUTH_PASSWORD_SALT_LEN:
+		return false
+	for i in range(salt.length()):
+		var c := salt[i]
+		if not ((c >= "0" and c <= "9") or (c >= "a" and c <= "f")):
+			return false
+	return true
+
+
+# Vong 112: entry salted hop le — Dictionary dung 2 khoa salt/hash
+# dung dinh dang (khong thua / thieu khoa la cung bi loai).
+static func _valid_password_entry(entry: Dictionary) -> bool:
+	if entry.size() != 2:
+		return false
+	if not entry.has("salt") or not entry.has("hash"):
+		return false
+	var salt_raw: Variant = entry["salt"]
+	var hash_raw: Variant = entry["hash"]
+	if not (salt_raw is String) or not (hash_raw is String):
+		return false
+	return _valid_password_salt(String(salt_raw)) \
+		and _valid_password_hash(String(hash_raw))
+
+
+# Vong 112: kiem tra mat khau voi entry da luu — chap nhan ca 2
+# dang: Dictionary salted moi (hash theo salt rieng) va String
+# cu vong 111 (hash theo player_id). Entry la thi false.
+static func _password_matches(player_id: String, password: String, entry: Variant) -> bool:
+	if entry is Dictionary:
+		var salt_raw: Variant = (entry as Dictionary).get("salt", "")
+		var hash_raw: Variant = (entry as Dictionary).get("hash", "")
+		if not (salt_raw is String) or not (hash_raw is String):
+			return false
+		return String(hash_raw) == _salted_password_hash(String(salt_raw), player_id, password)
+	if entry is String:
+		return String(entry) == _password_hash(player_id, password)
+	return false
+
+
+# Vong 112: luu mat khau moi — sinh salt ngau nhien rieng + hash
+# salted, ghi de entry cu (ke ca dang cu vong 111). Goi xong nho
+# _mark_state_dirty() o cho goi (giong _auth_tokens).
+func _store_password(player_id: String, password: String) -> void:
+	var salt := _new_password_salt()
+	_auth_passwords[player_id] = {
+		"salt": salt,
+		"hash": _salted_password_hash(salt, player_id, password),
+	}
 
 
 func _handle_hello(from_peer: int, msg: Dictionary) -> void:
@@ -1623,7 +1710,11 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 			# Id offline + token sai / thieu: chi mat khau dung
 			# moi duoc xoay token moi (token cu het hieu luc ngay).
 			if _valid_password(password) \
-					and String(_auth_passwords[player_id]) == _password_hash(player_id, password):
+					and _password_matches(player_id, password, _auth_passwords[player_id]):
+				# Vong 112: entry cu dang String thi nang cap len
+				# dang salted ngay khi chu id dang nhap dung.
+				if _auth_passwords[player_id] is String:
+					_store_password(player_id, password)
 				issued_token = new_auth_token()
 				_auth_tokens[player_id] = issued_token
 				_mark_state_dirty()
@@ -1636,7 +1727,7 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 			# kem password hop le thi DAT mat khau do 1 lan +
 			# xoay token moi; khong kem password thi tu choi.
 			if _valid_password(password):
-				_auth_passwords[player_id] = _password_hash(player_id, password)
+				_store_password(player_id, password)
 				issued_token = new_auth_token()
 				_auth_tokens[player_id] = issued_token
 				_mark_state_dirty()
@@ -1654,7 +1745,7 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 			_send_to(from_peer, {"type": "error", "reason": "auth-sai"})
 			dropped_packets += 1
 			return
-		_auth_passwords[player_id] = _password_hash(player_id, password)
+		_store_password(player_id, password)
 		issued_token = new_auth_token()
 		_auth_tokens[player_id] = issued_token
 		_mark_state_dirty()
