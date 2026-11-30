@@ -15289,8 +15289,9 @@ cancel: người gửi không nhận được `trade_declined` /
   `2a0c97d3af3d1f867160ba100e76e76a6e19b00a` (5 file: `src/godot/main.gd`,
   `src/godot/scripts/marker.gd`,
   `src/godot/tests/g4_r118_label_edge_test.gd` +
-  `.gd.uid`, `tools/godot/run_regression.sh`,
-  `docs/godot-g4.md` §139). Đã verify bằng `list_commits`,
+  `.gd.uid`, `tools/godot/run_regression.sh`) + docs commit
+  `33359d52007b5109de964dbc94018172c04115be`
+  (`docs/godot-g4.md` §139). Đã verify bằng `list_commits`,
   sync record đã ghi.
 - Live check (curl): index 200, `versions.json` vẫn pin pck
   `60930b17` — **V108 vẫn live**; V110–V116 + V118 vẫn chờ chủ
