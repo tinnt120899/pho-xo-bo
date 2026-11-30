@@ -15144,3 +15144,59 @@ cancel: người gửi không nhận được `trade_declined` /
    VPS/tên miền).
 3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
    (Chromium trên VM không ra được github.io — xem §135.1).
+
+## 138. Vòng 117 — Browser-verify pck V116 bằng Chromium thật (30/11 ~13:45–14:30)
+
+### 138.1 Việc làm — pck V116 lần đầu chạy trên trình duyệt thật
+
+- Pck V116 `03fb8bcd` (28.297.560 byte) chưa từng chạy trên trình
+  duyệt thật — V116 chỉ verify headless + HTTP; đổi TLS trong
+  `pxb_online.gd` (connect_ws wss://) là lý do cần kiểm bằng mắt.
+- Script mới `hidden_files/pxb-browser-verify-v117.py` (dựa trên
+  v115, cổng 8223, thêm bước mở/đóng điện thoại bằng P để chạm
+  đúng phần online vừa đổi) + ảnh/log
+  `hidden_files/pxb-browser-verify-v117/` (6 PNG + console-v117.json).
+- **12/12 bước PASS** (Chromium 1255 + swiftshader, 720×1280):
+  engine-start, start-pressed, spawn (4,5) Map001, phone-open-close-P
+  (mở/đóng bằng P, player đứng yên (4,5)), canvas-box, tap (5,1)
+  tới nơi không đổi map (3,8s wall), tap cửa (5,4) → Map002 (2,3s),
+  step-off → (5,5), tap cửa kề → về Map001, tap ô cửa đang đứng →
+  Map002, **0 console error, 0 pageerror**.
+- **Đã xem ảnh thật:** `01b-v117-phone.png` — điện thoại mở đúng
+  (9 tab, danh bạ Bạn thân 20/100 + Cô Tư/Chị Lệ "chưa quen", nút
+  "Kết nối chat online (server local)", ô "Mật khẩu chat", Chương 1
+  + Ending gợi ý Tự do); `03-v117-map002.png` — Chợ Đầu Mối vẽ
+  đúng (sạp rau, Chị Lệ, 2 cửa, toast "Đã sang Chợ Đầu Mối").
+- Nit (có sẵn, không phải hồi quy): nhãn "Góc phế liệu chợ" chạm
+  mép phải màn hình; nhãn debug "Ô (5,4) • chạm (5,4)…" hiện trên
+  ảnh (debug labels mặc định bật).
+
+### 138.2 Hồi quy đầy đủ
+
+- `bash tools/godot/run_regression.sh` từ gốc repo: **125/125 suite
+  OK, 0 FAIL** (5.297/5.297 check — bằng V116; vòng này verify-only
+  nên không thêm test mới). Log:
+  `hidden_files/regression-2026-11-30-1345-v117.log`.
+- Scene Main `--headless --quit-after 120` exit 0, không ERROR.
+- Export: KHÔNG export lại — không đổi code vòng này, pck trên đĩa
+  vẫn `03fb8bcd` (SHA đầu `03fb8bcdeb7ee88c`), wasm không đổi
+  `fc74679e`; HTTP 200 đủ index/pck (cổng 8223, đã tắt sau khi xong).
+- Live check (curl): index 200, `versions.json` vẫn pin pck
+  `60930b17` — **V108 vẫn live**; V110–V116 vẫn chờ chủ nói
+  'đẩy tiếp'.
+
+### 138.3 Push main V117 — XONG
+
+- Push — XONG: docs commit `<SHA>` (1 file: `docs/godot-g4.md`
+  §138; script verify + ảnh/log nằm ở goal hidden_files, không
+  thuộc repo). Đã verify bằng `list_commits`, sync record đã ghi.
+
+### 138.4 Việc tiếp theo — Vòng 118
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (ứng viên mới nhất
+   pck `03fb8bcd` — **đã browser-verify vòng này**, đủ điều kiện
+   đẩy khi chủ duyệt).
+2. G4 online thật: còn lại VPS + chứng chỉ Let's Encrypt thật cho
+   `wss://` (cần chủ chốt VPS/tên miền).
+3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
+   (Chromium trên VM không ra được github.io — xem §135.1).
