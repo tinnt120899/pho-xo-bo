@@ -14978,3 +14978,79 @@ cancel: người gửi không nhận được `trade_declined` /
    `ws://` thuần).
 3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
    (Chromium trên VM không ra được github.io — xem §135.1).
+
+## 136. Vòng 115 — Browser-verify pck V114 bằng Chromium thật (30/11 ~11:45–12:30)
+
+### 136.1 Việc làm — browser-verify pck V114 lần đầu chạy trên trình duyệt thật
+
+- Pck V114 `9e2b8e90` chưa từng chạy trên trình duyệt thật (§135.3 đã
+  hoãn verify vì "chỉ khác file test"). Vòng này chạy script mới
+  `tools/godot/pxb-browser-verify-v115.py` (tách từ v114b — cùng 11 bước
+  tap-to-move, chờ camera settle 5s sau mỗi lần chuyển map) trên build
+  local cổng 8221: **11/11 bước OK, console 0 error / 0 pageerror** —
+  engine start; bấm "Bắt đầu chơi"; spawn (4,5) Map001; tap (5,1) tới
+  đích sau 3,5s, map vẫn 1 (BFS tránh cửa đúng); tap thẳng cửa (5,4)
+  sang Map002 sau 2,7s; bước khỏi cửa xuống (5,5) rồi tap cửa từ ô kề
+  về Map001 sau 0,2s; tap đúng ô cửa đang đứng về Map002 sau 0,1s.
+  Bằng chứng: `hidden_files/pxb-browser-verify-v115/` (5 ảnh PNG +
+  `console-v115.json`, 11 steps all ok, 3 console entries info, 0
+  pageerrors). Script đã commit vào repo (xem §136.4) để vòng sau tái
+  chạy được từ repo.
+- Lỗi vận hành khi làm script: `sed` đổi `pxb-browser-verify-v114b/`
+  không khớp đường dẫn OUT vì trong file gốc chuỗi bị ngắt dòng
+  (`"...game"\n"/hidden_files/pxb-browser-verify-v114b")` — không có
+  `/` cuối nên pattern `v114b/` trượt; lần chạy đầu ghi đè bằng chứng
+  vào thư mục v114b (tên file v115-*, không ghi đè file v114 cũ).
+  Đã sửa OUT thành `pxb-browser-verify-v115` trong script repo, dời 6
+  file v115-* sang thư mục riêng, thư mục v114b còn nguyên 6 file v114.
+  Bài học: sau khi sed phải `grep` lại đường dẫn OUT trước khi chạy.
+- Bẫy vòng chờ hồi quy: vòng lặp `while pgrep -f run_regression.sh`
+  tự khớp chính dòng lệnh của nó (chuỗi "run_regression.sh" nằm trong
+  `bash -c` của vòng lặp) nên không bao giờ thoát — phải kill tay.
+  Vòng sau: chờ bằng `tail` log hoặc `pgrep -f "bash tools/godot/
+  run_regression.sh"` (khớp đúng tiến trình script), không dùng
+  pattern trùng tên file trong chính lệnh chờ.
+- Bẫy `pkill -f "http.server 8221"`: pattern khớp cả shell đang chạy
+  lệnh (dòng lệnh chứa chuỗi đó) nên shell tự SIGTERM; server thì đã
+  tắt (curl cổng 8221 trả 000 sau đó). Vòng sau tắt server bằng PID
+  đã ghi lúc khởi động (`kill <pid>`), không dùng pkill theo chuỗi.
+
+### 136.2 Hồi quy đầy đủ
+
+- `bash tools/godot/run_regression.sh` từ gốc repo: **124/124 suite
+  OK, 0 FAIL** (lần sạch thứ 34; 5.262 check đếm được từ log — bằng
+  đúng V114, vòng này không thêm test headless mới). Chạy đúng bằng
+  script trong repo (bẫy V114: bản sao trong `hidden_files/` fail
+  exit 127 vì `cd "$(dirname "$0")/../.."`).
+
+### 136.3 Export — pck không đổi `9e2b8e90`
+
+- `--check-only` test r114 exit 0; scene Main 120 frame exit 0,
+  không ERROR/warning.
+- Export web exit 0: pck 28.289.900 byte, SHA `9e2b8e90` (sha256 8 ký
+  tự đầu — khớp tuyệt đối V114), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 5 file kiểm (index,
+  wasm, pck, js, png) cổng 8221 trước khi tắt server. Không có code
+  game nào đổi trong vòng này nên pck không đổi là đúng — chỉ thêm
+  script verify (nằm ngoài `src/godot/`, không vào pck).
+- Live check V108 (curl): `tinnt120899.github.io/pho-xo-bo/` 200,
+  `versions.json` vẫn pin pck `60930b17` — V108 vẫn live.
+
+### 136.4 Push main V115 — CHƯA CHẠY (điền SHA sau khi push)
+
+- Push — CHƯA CHẠY: script verify mới
+  `tools/godot/pxb-browser-verify-v115.py` (1 file mới) + docs §136.
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
+  deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111
+  `c7f72b0a` + V112 `86955b34` + V113 `e377a613` + V114 `9e2b8e90`
+  CHƯA deploy (chờ phê duyệt như V110; V115 không đổi pck nên không
+  có ứng viên mới).
+
+### 136.5 Việc tiếp theo — Vòng 116
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới
+   (V110/V111/V112/V113/V114).
+2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
+   `ws://` thuần).
+3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
+   (Chromium trên VM không ra được github.io — xem §135.1).
