@@ -125,8 +125,8 @@ func _phase0(now: int) -> void:
 			and _cb.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_check("client A ket noi", true)
 		_check("client B ket noi", true)
-		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An"})
-		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình"})
+		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An", "password": "mat-khau-test"})
+		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình", "password": "mat-khau-test"})
 		_phase = 1
 		_phase_deadline_ms = now + PHASE_TIMEOUT_MS
 
@@ -247,7 +247,7 @@ func _phase7(now: int) -> void:
 		1:
 			if _ca2.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 				_send(_ca2, {"type": "hello", "protocol": 1,
-					"player_id": "player-a", "name": "An"})
+					"player_id": "player-a", "name": "An", "password": "mat-khau-test"})
 				_wait_until_ms = now + 800
 				_step = 2
 		2:

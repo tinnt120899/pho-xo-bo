@@ -248,6 +248,7 @@ var _phone_actions: VBoxContainer
 var _phone_act_scroll: ScrollContainer
 var _phone_content_scroll: ScrollContainer  # Vong 4: cao 224 de hien tron dong Chi Le.
 var _phone_chat_input: LineEdit = null  # G4 buoc 7: o nhap chat WS (tab Tin nhan).
+var _phone_password_input: LineEdit = null  # Vong 111: o nhap mat khau login WS (tab Tin nhan, khi chua noi).
 var _phone_trade_money_input: LineEdit = null  # Vong 75: o nhap so tien muon lay khi doi do.
 var _phone_auction_price_input: LineEdit = null  # Vong 75: o nhap gia khoi diem.
 var _phone_auction_duration_input: LineEdit = null  # Vong 75: o nhap thoi gian phien (giay).
@@ -1647,6 +1648,7 @@ func _refresh_phone() -> void:
 			# G4 buoc 7: chat online qua server Godot (WS) — nut
 			# noi/ngat + o nhap + nut gui, nam trong tab Tin nhan.
 			if online.is_ws_connected():
+				_phone_password_input = null
 				_phone_chat_input = LineEdit.new()
 				_phone_chat_input.placeholder_text = "Nhắn chat online…"
 				_phone_chat_input.custom_minimum_size = Vector2(580, 56)
@@ -1656,6 +1658,17 @@ func _refresh_phone() -> void:
 				_phone_action("Ngắt kết nối chat", _on_ws_disconnect_pressed)
 			else:
 				_phone_chat_input = null
+				# Vong 111: o nhap mat khau login — lan dau thi
+				# dat mat khau moi (≥4 ky tu, server luu hash);
+				# lan sau thi nhap lai mat khau cu de server nhan
+				# ra chu id (khi mat token). Bo trong thi server
+				# tu choi auth-sai neu id moi / mat token.
+				_phone_password_input = LineEdit.new()
+				_phone_password_input.placeholder_text = "Mật khẩu chat (lần đầu: đặt mật khẩu mới, ≥4 ký tự)…"
+				_phone_password_input.custom_minimum_size = Vector2(580, 56)
+				_phone_password_input.secret = true
+				_phone_password_input.max_length = PxbOnline.WS_PASSWORD_MAX_LEN
+				_phone_actions.add_child(_phone_password_input)
 				_phone_action("Kết nối chat online (server local)", _on_ws_connect_pressed)
 			# Vong 74: UI doi do — de nghi den (chap nhan/tu choi),
 			# de nghi da gui (huy), nut gui de nghi cho tung nguoi
@@ -3013,7 +3026,13 @@ func _on_ws_shop_sell_acked(ack: Dictionary) -> void:
 
 
 func _on_ws_connect_pressed() -> void:
-	var res: Dictionary = online.connect_ws()
+	# Vong 111: doc mat khau tu o nhap (neu co) roi truyen cho
+	# connect_ws — hello kem theo de dang ky id moi / khoi phuc
+	# khi mat token; bo trong thi hello khong kem password.
+	var pw := ""
+	if _phone_password_input != null:
+		pw = _phone_password_input.text
+	var res: Dictionary = online.connect_ws("", "", "", pw)
 	if bool(res.get("ok", false)):
 		show_toast("Đang nối chat online…")
 	else:
@@ -3410,12 +3429,13 @@ func _on_ws_chat_rate_limited(retry_after_ms: int) -> void:
 
 
 # Vong 109: server tu choi hello vi auth — auth-sai thi client
-# da tu xoa token (lan noi sau server xoay token moi, id giu
-# nguyen); da-online thi id dang online o noi khac, cho socket
-# cu ngat roi noi lai.
+# da tu xoa token + mat khau trong bo nho (vong 111: noi lai phai
+# nhap lai mat khau de server xoay token moi, id giu nguyen);
+# da-online thi id dang online o noi khac, cho socket cu ngat
+# roi noi lai.
 func _on_ws_auth_failed(reason: String) -> void:
 	if reason == "auth-sai":
-		show_toast("Xác thực thất bại — hãy nối lại chat.")
+		show_toast("Sai mật khẩu hoặc tài khoản chưa đăng ký — kiểm tra lại mật khẩu rồi nối lại.")
 	elif reason == "da-online":
 		show_toast("Tài khoản này đang online ở nơi khác.")
 	else:

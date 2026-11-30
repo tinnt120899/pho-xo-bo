@@ -274,13 +274,13 @@ func _phase0(now: int) -> void:
 	match _step:
 		0:
 			_new_client_s()
-			var rs: Dictionary = _cs.connect_ws("ws://127.0.0.1:%d" % _port, "player-s", "Sáu")
+			var rs: Dictionary = _cs.connect_ws("ws://127.0.0.1:%d" % _port, "player-s", "Sáu", "mat-khau-test")
 			_check("client S noi cong 18910", bool(rs.get("ok", false)), str(rs))
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi cong 18910", bool(ra.get("ok", false)), str(ra))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi cong 18910", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -408,7 +408,7 @@ func _phase3(now: int) -> void:
 			str(_server.auctions.size()))
 		# B noi lai truoc (quen so cai + phien mo).
 		_new_client_b()
-		var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+		var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 		_check("client B noi lai cong 18911 (truoc A)", bool(rb.get("ok", false)), str(rb))
 		_step = 1
 	elif _step == 1:
@@ -433,7 +433,7 @@ func _phase4(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18911", bool(ra.get("ok", false)), str(ra))
 			_step = 1
 		1:

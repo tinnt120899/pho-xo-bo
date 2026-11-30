@@ -132,7 +132,7 @@ func _test_khong_sinh_moi_khi_da_co_id() -> void:
 		_read_player_id_file() == "pxb-111-222")
 	# connect_ws truyen id ro rang: dung id do (khong sinh moi),
 	# cong dong van tao socket nhu test client cu (khong can server).
-	var res := node.connect_ws("ws://127.0.0.1:9", "pxb-rieng-7", "An")
+	var res := node.connect_ws("ws://127.0.0.1:9", "pxb-rieng-7", "An", "mat-khau-test")
 	_check("R93: connect_ws dung id truyen vao, khong sinh moi",
 		bool(res.get("ok", false)) and String(res.get("player_id", "")) == "pxb-rieng-7",
 		str(res))

@@ -178,11 +178,18 @@ const PLAYER_ID_LS_KEY := "pxb_player_id"
 # Auth token WS (vong 109): server cap 32 ky tu hex luc hello dau
 # tien, client giu de chung minh minh la chu player_id o cac lan
 # hello sau. Luu rieng file user:// + localStorage, giong player_id
-# (Vong 93) — token mat thi hello lai khong token de server xoay
-# token moi (xem _clear_auth_token).
+# (Vong 93) — token mat thi hello lai KEM MAT KHAU de server xoay
+# token moi (vong 111 — khong con xoay mu nhu vong 109, xem
+# _clear_auth_token).
 const AUTH_TOKEN_FILE := "user://pxb_auth_token.txt"
 const AUTH_TOKEN_LS_KEY := "pxb_auth_token"
 const WS_AUTH_TOKEN_LEN := 32
+# Mat khau login WS (vong 111): 4..64 ky tu — khop server
+# (PxbServer.AUTH_PASSWORD_MIN_LEN / MAX_LEN). CHI GIU TRONG BO
+# NHO PHIEN (ws_auth_password) — KHONG luu file / localStorage /
+# data() — mat khau chi gui kem hello, server chi luu hash.
+const WS_PASSWORD_MIN_LEN := 4
+const WS_PASSWORD_MAX_LEN := 64
 # Tiền bù tối đa trong 1 đề nghị đổi đồ qua WS — khớp server
 # (PxbServer.MAX_TRADE_MONEY_VND).
 const WS_MAX_TRADE_MONEY_VND := 100000000000
@@ -233,8 +240,9 @@ signal ws_chat_rate_limited(retry_after_ms: int)
 ## Phát khi server từ chối hello vì auth (vòng 109 — "auth-sai"
 ## token sai/thiếu, "da-online" id đang online ở socket khác);
 ## kèm lý do để Main báo toast. auth-sai thì client đã tự xóa
-## token (xem _clear_auth_token) trước khi phát — nối lại sẽ
-## được server xoay token mới, id giữ nguyên.
+## token + mat khau trong bo nho (xem _clear_auth_token) trước
+## khi phát — nối lại phải nhập lại mật khẩu để server xoay token
+## mới (vòng 111), id giữ nguyên.
 signal ws_auth_failed(reason: String)
 ## Phát khi nhận 1 đề nghị đổi đồ (mình là người nhận).
 signal ws_trade_offer_received(offer: Dictionary)
@@ -314,6 +322,13 @@ var ws_player_id: String = "" # rỗng → ensure_ws_player_id() khôi
 # chung minh minh la chu id o cac lan hello sau; rong = hello dau
 # tien (chua co token) hoac dang ky lai sau khi mat token.
 var ws_auth_token: String = ""
+# Mat khau login (vong 111): nguoi choi nhap luc noi chat (Main
+# doc tu o nhap trong tab Tin nhan) — CHI TRONG BO NHO, khong
+# luu file / localStorage / data(); gui kem hello khi co de
+# server nhan ra chu id (dang ky moi / khoi phuc khi mat token).
+# Rong = chua nhap — hello khong kem password (id moi thi server
+# tu choi auth-sai, id cu co token thi van vao duoc).
+var ws_auth_password: String = ""
 var ws_display_name: String = "Người chơi"
 var ws_connected: bool = false # đã hello + nhận welcome chưa
 var ws_peer_id: int = 0 # peer_id server cấp trong welcome (0 = chưa có)
@@ -881,24 +896,54 @@ func ensure_ws_auth_token() -> String:
 
 
 # Mat token (server tra auth-sai): chi xoa token (bo nho + kho
-# ben), GIU NGUYEN player_id — lan noi sau hello khong token,
-# server xoay token moi cho id dang offline (xem PxbServer) nen
-# client tu hoi phuc duoc ma khong mat id / vi server. Khong dung
-# cho "da-online" (chi la id dang online o noi khac, token van
-# dung — giu nguyen id + token de noi lai sau).
+# ben) + mat khau trong bo nho, GIU NGUYEN player_id — lan noi
+# sau hello KEM MAT KHAU (nguoi choi nhap lai), server xoay token
+# moi cho id dang offline khi mat khau dung (vong 111 — khong con
+# xoay mu nhu vong 109) nen client tu hoi phuc duoc ma khong mat
+# id / vi server. Khong dung cho "da-online" (chi la id dang
+# online o noi khac, token van dung — giu nguyen id + token de
+# noi lai sau).
 func _clear_auth_token() -> void:
 	ws_auth_token = ""
+	ws_auth_password = ""
 	_clear_persisted_auth_token()
+
+
+# Mat khau hop le de gui kem hello — 4..64 ky tu (khop server).
+static func _valid_password(password: String) -> bool:
+	return password.length() >= WS_PASSWORD_MIN_LEN \
+		and password.length() <= WS_PASSWORD_MAX_LEN
+
+
+# Dat mat khau login cho phien nay (Main goi truoc / trong luc
+# noi — xem connect_ws). Chi giu trong bo nho, khong luu kho
+# ben. Tra false + xoa mat khau cu khi mat khau khong hop le
+# (ngan qua / dai qua / rong).
+func set_ws_auth_password(password: String) -> bool:
+	if not _valid_password(password):
+		ws_auth_password = ""
+		return false
+	ws_auth_password = password
+	return true
+
+
+# Xoa mat khau trong bo nho (ngat / doi tai khoan). Token giu
+# nguyen — token van la bang chung phien de hello lai nhanh.
+func clear_ws_auth_password() -> void:
+	ws_auth_password = ""
 
 
 # Nối tới server chat WS. url / player_id / tên rỗng thì dùng giá
 # trị đã lưu (mặc định ws://localhost:8765, id tự sinh, tên
-# "Người chơi"). Trả {ok:true, url, player_id} khi đã tạo socket
+# "Người chơi"). password (vong 111): mat khau login — neu co thi
+# dat vao bo nho phien de hello kem theo (dang ky id moi / khoi
+# phuc khi mat token); rong thi giu mat khau phien cu (neu co).
+# Trả {ok:true, url, player_id} khi đã tạo socket
 # (kết nối bất đồng bộ — hello gửi khi CONNECTED, xem poll_ws),
 # {ok:false, reason} khi đã nối rồi / URL sai / tạo socket lỗi.
 # Không chặn: gọi xong trả ngay, Main báo "Đang nối…".
 func connect_ws(url: String = "", player_id: String = "",
-		display_name: String = "") -> Dictionary:
+		display_name: String = "", password: String = "") -> Dictionary:
 	if ws_peer != null and ws_connected:
 		return {"ok": false, "reason": "ws-da-ket-noi"}
 	if ws_peer != null:
@@ -915,6 +960,10 @@ func connect_ws(url: String = "", player_id: String = "",
 	# Vong 109: khoi phuc token (neu co) de hello kem theo; khong
 	# co thi rong — server cap moi o welcome lan hello dau.
 	ws_auth_token = ensure_ws_auth_token()
+	# Vong 111: mat khau login (neu Main truyen vao) — dat vao bo
+	# nho phien de hello kem theo; rong thi giu mat khau phien cu.
+	if not password.is_empty():
+		set_ws_auth_password(password)
 	if not display_name.is_empty():
 		ws_display_name = display_name.strip_edges()
 	if ws_display_name.is_empty():
@@ -967,7 +1016,7 @@ func poll_ws() -> void:
 		if not _ws_hello_sent:
 			_ws_hello_sent = true
 			_ws_was_connecting = false
-			ws_peer.put_packet(JSON.stringify({
+			var hello := {
 				"type": "hello",
 				"protocol": WS_PROTOCOL_VERSION,
 				"player_id": ws_player_id,
@@ -975,7 +1024,13 @@ func poll_ws() -> void:
 				# Vong 109: kem token de server nhan ra chu id;
 				# rong = hello dau, server cap moi o welcome.
 				"auth_token": ws_auth_token,
-			}).to_utf8_buffer())
+			}
+			# Vong 111: kem mat khau (neu co) de server nhan ra
+			# chu id khi mat token / dang ky id moi; rong thi
+			# khong gui key nay.
+			if not ws_auth_password.is_empty():
+				hello["password"] = ws_auth_password
+			ws_peer.put_packet(JSON.stringify(hello).to_utf8_buffer())
 		while ws_peer != null and ws_peer.get_available_packet_count() > 0:
 			var raw: PackedByteArray = ws_peer.get_packet()
 			_handle_ws_packet(raw)
@@ -1321,10 +1376,11 @@ func _handle_ws_message(msg: Dictionary) -> void:
 			ws_last_error = String(msg.get("reason", "ws-loi-server"))
 			# Vong 109: server tu choi hello vi auth — bao Main
 			# bang signal rieng (truoc khi ngat). auth-sai thi
-			# token da mat hieu luc nen xoa token de lan noi sau
-			# server xoay token moi (id giu nguyen); da-online
-			# thi giu nguyen id + token de noi lai sau khi socket
-			# cu ngat.
+			# token da mat hieu luc nen xoa token + mat khau
+			# trong bo nho (vong 111: noi lai phai nhap lai mat
+			# khau de server xoay token moi, id giu nguyen);
+			# da-online thi giu nguyen id + token de noi lai sau
+			# khi socket cu ngat.
 			if ws_last_error == "auth-sai":
 				_clear_auth_token()
 			if ws_last_error == "auth-sai" or ws_last_error == "da-online":
@@ -3119,6 +3175,8 @@ func reset_state() -> bool:
 	ws_player_id = String(d["ws_player_id"])
 	# Vong 109: xoa ca token auth (ve "" = chua co).
 	ws_auth_token = String(d["ws_auth_token"])
+	# Vong 111: xoa ca mat khau trong bo nho (khong luu kho ben).
+	ws_auth_password = ""
 	ws_display_name = String(d["ws_display_name"])
 	ws_chat_log = []
 	ws_last_error = ""

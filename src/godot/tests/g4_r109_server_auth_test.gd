@@ -1,18 +1,21 @@
 extends SceneTree
 ## G4 R109 — AUTH PLAYER_ID (token server cap) — chay headless:
 ##   godot --headless --path src/godot -s res://tests/g4_r109_server_auth_test.gd
-## Kiem tra: PxbServer (vong 109) — hello dau thi server cap token
-## 32 ky tu hex trong welcome; id da co + DANG ONLINE o socket
-## khac: token dung → error "da-online", token sai / thieu →
-## error "auth-sai"; id da co + DANG OFFLINE: token dung thi vao
-## thang (welcome khong cap token moi), token sai / thieu thi
-## server XOAY token moi (token cu het hieu luc ngay); id chua co
-## thi dang ky moi (token kem theo — neu co — bi bo qua, chi server
-## moi cap); token persist qua restart (nap tu state file, entry
-## ban bi bo). Client PxbOnline luu token tu welcome (file user://
-## + data()/from_data()), error auth-sai thi chi xoa token (giu id
-## de noi lai duoc xoay token moi) + phat signal ws_auth_failed,
-## error da-online thi giu nguyen id + token.
+## Kiem tra: PxbServer (vong 109 + cap nhat vong 111 — login that
+## bang mat khau) — hello dau thi server cap token 32 ky tu hex
+## trong welcome; id moi BAT BUOC co password 4..64 ky tu (thieu →
+## "auth-sai"); id da co + DANG ONLINE o socket khac: token dung →
+## error "da-online", token sai / thieu → error "auth-sai"; id da co
+## + DANG OFFLINE: token dung thi vao thang (welcome khong cap token
+## moi), token sai / thieu thi CHI password dung moi duoc XOAY token
+## moi (token cu het hieu luc ngay) — password sai / thieu →
+## "auth-sai", KHONG xoay token; id chua co thi dang ky moi (token
+## kem theo — neu co — bi bo qua, chi server moi cap); token persist
+## qua restart (nap tu state file, entry ban bi bo). Client
+## PxbOnline luu token tu welcome (file user:// + data()/from_data()),
+## error auth-sai thi chi xoa token (giu id de noi lai kem password
+## duoc xoay token moi) + phat signal ws_auth_failed, error da-online
+## thi giu nguyen id + token.
 ## Socket la that (khong stub). In "G4 R109 AUTH TEST: n/n PASS".
 
 const TEST_PORT := 18767
@@ -113,7 +116,8 @@ func _init() -> void:
 	_check("ensure_ws_auth_token() khoi phuc tu file",
 		o2.ensure_ws_auth_token() == t1)
 	# Loi auth-sai: phat signal + chi xoa token, GIU id de noi lai
-	# duoc server xoay token moi (khong dang ky id moi).
+	# kem password duoc server xoay token moi (vong 111 — khong
+	# dang ky id moi).
 	_old_id = "player-cu-123"
 	_online.ws_player_id = _old_id
 	_online.ws_auth_token = t1
@@ -204,8 +208,8 @@ func _phase0(now: int) -> void:
 			and _cb.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED \
 			and _cc.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_check("client A/B/C ket noi", true)
-		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An"})
-		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình"})
+		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An", "password": "mat-khau-a"})
+		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình", "password": "mat-khau-b"})
 		_phase = 1
 		_phase_deadline_ms = now + PHASE_TIMEOUT_MS
 
@@ -232,7 +236,7 @@ func _phase1(now: int) -> void:
 	_send(_cc, {"type": "hello", "protocol": 1, "player_id": "player-a",
 		"name": "Ke gia mao"})
 	_send(_cc, {"type": "hello", "protocol": 1, "player_id": "player-c",
-		"name": "Ke gia mao", "auth_token": _token_a})
+		"name": "Ke gia mao", "auth_token": _token_a, "password": "mat-khau-c"})
 	_wait_until_ms = now + 800
 	_phase = 2
 	_phase_deadline_ms = now + PHASE_TIMEOUT_MS
@@ -364,22 +368,24 @@ func _phase4(now: int) -> void:
 
 func _phase5(now: int) -> void:
 	# Tren server moi (sau restart): D hello player-a KHONG token
-	# (A dang offline — C cu da ngat theo server cu) → xoay token
-	# moi; E hello player-a bang token CU → auth-sai.
+	# nhung CO password dung (A dang offline — C cu da ngat theo
+	# server cu) → xoay token moi (vong 111: khong password thi
+	# auth-sai, khong xoay); E hello player-a bang token CU →
+	# auth-sai.
 	match _step:
 		0:
 			if _cd.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED \
 					or _ce.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 				return
 			_send(_cd, {"type": "hello", "protocol": 1, "player_id": "player-a",
-				"name": "An"})
+				"name": "An", "password": "mat-khau-a"})
 			_wait_until_ms = now + 800
 			_step = 1
 		1:
 			if now < _wait_until_ms:
 				return
 			var w := _find(_inbox_d, "welcome")
-			_check("id offline hello khong token thi vao duoc", not w.is_empty())
+			_check("id offline hello khong token nhung co password dung thi vao duoc", not w.is_empty())
 			_token_a2 = String(w.get("auth_token", ""))
 			_check("server xoay token moi (khac token cu)",
 				PxbServer._valid_auth_token(_token_a2) and _token_a2 != _token_a,
@@ -427,9 +433,9 @@ func _phase6(now: int) -> void:
 			_check("sau restart: khong cap token moi",
 				String(w.get("auth_token", "")) == "")
 			# auth-sai sau restart: E hello player-a (F dang online)
-			# bang token sai → auth-sai (id offline + token sai thi
-			# chi xoay, khong bao auth-sai — nen phai test tren id
-			# dang online).
+			# bang token sai → auth-sai (nhanh online khong xet
+			# password — token sai la du; id offline + token sai +
+			# password sai thi auth-sai, xem r111).
 			_inbox_e = []
 			_send(_ce, {"type": "hello", "protocol": 1, "player_id": "player-a",
 				"name": "An", "auth_token": "11111111111111111111111111111111"})

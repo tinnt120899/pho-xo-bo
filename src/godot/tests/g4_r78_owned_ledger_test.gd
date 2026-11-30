@@ -239,9 +239,9 @@ func _phase0(now: int) -> void:
 			_main.economy.owned.append("ao-dai")
 			_check("Main owned offline: ao-dai x1 truoc khi noi",
 				_main.economy.owned_count("ao-dai") == 1)
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-a", "An", "mat-khau-test")
 			_check("client A noi WS cong 18778", bool(ra.get("ok", false)), str(ra))
-			var rm: Dictionary = _main.online.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình")
+			var rm: Dictionary = _main.online.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình", "mat-khau-test")
 			_check("Main noi WS cong 18778", bool(rm.get("ok", false)), str(rm))
 			_step = 1
 		1:
@@ -386,7 +386,7 @@ func _phase4(now: int) -> void:
 			_cd.ws_auth_token = _main.online.ws_auth_token
 			_check("D co token cua Main (khoi phuc tu save)",
 				PxbOnline._valid_auth_token(_cd.ws_auth_token))
-			var rd: Dictionary = _cd.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình-máy-mới")
+			var rd: Dictionary = _cd.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình-máy-mới", "mat-khau-test")
 			_check("client D noi WS cong 18778 (cung player-main)", bool(rd.get("ok", false)), str(rd))
 			_step = 2
 		2:
@@ -412,7 +412,7 @@ func _phase4(now: int) -> void:
 			if _server.player_count() != 1:
 				return
 			# Chi con A online — D da roi, Main noi lai duoc.
-			var rm: Dictionary = _main.online.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình")
+			var rm: Dictionary = _main.online.connect_ws("ws://127.0.0.1:%d" % TEST_PORT, "player-main", "Mình", "mat-khau-test")
 			_check("Main noi lai WS cong 18778", bool(rm.get("ok", false)), str(rm))
 			_step = 4
 		4:

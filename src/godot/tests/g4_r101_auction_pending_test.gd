@@ -240,10 +240,10 @@ func _phase0(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi cong 18900", bool(ra.get("ok", false)), str(ra))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi cong 18900", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -302,7 +302,7 @@ func _phase2(now: int) -> void:
 			var r: Dictionary = _restart_server(18901)
 			_check("server restart mo cong 18901", bool(r.get("ok", false)), str(r))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18901 (truoc A)", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -390,7 +390,7 @@ func _phase4(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18902", bool(ra.get("ok", false)), str(ra))
 			_step = 1
 		1:
@@ -472,7 +472,7 @@ func _phase5(now: int) -> void:
 			# thang khong doi tien/mon.
 			_inv_a.remove("com-tam", 1)
 			_eco_a.money = 950000
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18903", bool(ra.get("ok", false)), str(ra))
 			_step = 4
 		4:

@@ -3,7 +3,7 @@ extends SceneTree
 ##   bash tools/godot/run_server.sh --port 18766 --data-dir /tmp/pxb_r110_data --daemon
 ##   godot --headless --path src/godot -s res://tests/g4_r110_server_launcher_test.gd -- --port 18766
 ##   bash tools/godot/run_server.sh --port 18766 --data-dir /tmp/pxb_r110_data --stop
-## Kiem: hello khong token -> welcome + server cap auth_token 32 hex (V109);
+## Kiem: hello kem password (V111) -> welcome + server cap auth_token 32 hex;
 ## players chua id minh; chat echo dung noi dung + dung id; day_sync tra
 ## server_day >= 1; bye + ngat sach. Timeout chung 25s -> FAIL + quit(1).
 ## Test nay KHONG tu mo server — harness (run_regression.sh hoac tay) phai
@@ -88,11 +88,12 @@ func _process(_delta: float) -> bool:
 		return true
 	match _phase:
 		0:
-			# Doi ket noi roi gui hello KHONG kem token (id moi hoac id
-			# offline -> server phai cap/xoay token trong welcome, V109).
+			# Doi ket noi roi gui hello KEM password (V111: id moi bat
+			# buoc co password — server cap token trong welcome).
 			if _client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 				_client.put_packet(JSON.stringify({"type": "hello", "protocol": 1,
-					"player_id": _player_id, "name": _pname}).to_utf8_buffer())
+					"player_id": _player_id, "name": _pname,
+					"password": "r110-mat-khau"}).to_utf8_buffer())
 				_wait_until_ms = now + 5000
 				_phase = 1
 		1:

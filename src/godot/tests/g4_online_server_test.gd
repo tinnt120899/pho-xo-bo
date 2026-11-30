@@ -107,8 +107,8 @@ func _phase0(now: int) -> void:
 			and _cb.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_check("client A ket noi", true)
 		_check("client B ket noi", true)
-		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An"})
-		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình"})
+		_send(_ca, {"type": "hello", "protocol": 1, "player_id": "player-a", "name": "An", "password": "mat-khau-test"})
+		_send(_cb, {"type": "hello", "protocol": 1, "player_id": "player-b", "name": "Bình", "password": "mat-khau-test"})
 		_phase = 1
 		_phase_deadline_ms = now + PHASE_TIMEOUT_MS
 
@@ -192,7 +192,7 @@ func _phase4(now: int) -> void:
 			_check("type la bi bo", _server.dropped_packets > _mark_dropped)
 			_check("type la khong toi A", _inbox_a.size() == _mark_a)
 			_send(_cc, {"type": "hello", "protocol": 1, "player_id": "player-c",
-				"name": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"})
+				"name": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "password": "mat-khau-test"})
 			_wait_until_ms = now + 500
 			_step = 4
 		4:

@@ -5,6 +5,8 @@ extends SceneTree
 ## --chat: sau welcome thi gui 1 tin chat, doi echo roi thoat (in
 ##   "PROBE OK"). --listen N: doi toi da N giay de nhan 1 tin chat tu
 ##   nguoi khac roi thoat. Khong co ca 2 thi chi hello + doi welcome.
+## --password P: mat khau login kem hello (V111 — id moi bat buoc co
+##   password; mac dinh "probe-mat-khau" de lenh cu van chay duoc).
 ## Timeout chung 25s -> "PROBE FAIL" + quit(1). Dung de kiem chung
 ## server_main.gd chay that o tien trinh rieng (khong phai stub).
 
@@ -12,6 +14,7 @@ var _client: WebSocketMultiplayerPeer = null
 var _port := 8765
 var _player_id := "probe"
 var _pname := "Probe"
+var _password := "probe-mat-khau"
 var _chat_text := ""
 var _listen_secs := 0
 var _phase := 0
@@ -41,6 +44,12 @@ func _init() -> void:
 			"--name":
 				if i + 1 < args.size():
 					_pname = args[i + 1]
+					i += 2
+				else:
+					i += 1
+			"--password":
+				if i + 1 < args.size():
+					_password = args[i + 1]
 					i += 2
 				else:
 					i += 1
@@ -117,6 +126,7 @@ func _process(_delta: float) -> bool:
 	if _phase == 0 \
 			and _client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_client.put_packet(JSON.stringify({"type": "hello", "protocol": 1,
-			"player_id": _player_id, "name": _pname}).to_utf8_buffer())
+			"player_id": _player_id, "name": _pname,
+			"password": _password}).to_utf8_buffer())
 		_phase = 1
 	return false

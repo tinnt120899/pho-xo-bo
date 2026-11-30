@@ -284,10 +284,10 @@ func _phase0(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi cong 18800", bool(ra.get("ok", false)), str(ra))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi cong 18800", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -343,7 +343,7 @@ func _phase2(now: int) -> void:
 		_check("restart: trade #1 from_peer -1", int(tr.get("from_peer", 0)) == -1, str(tr))
 		_check("restart: trade #1 to_peer -1", int(tr.get("to_peer", 0)) == -1, str(tr))
 		_new_client_b()
-		var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+		var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 		_check("client B noi lai cong 18801 (truoc A)", bool(rb.get("ok", false)), str(rb))
 		_step = 1
 	elif _step == 1:
@@ -399,7 +399,7 @@ func _phase4(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18801", bool(ra.get("ok", false)), str(ra))
 			_step = 1
 		1:
@@ -455,7 +455,7 @@ func _phase5(now: int) -> void:
 			var r: Dictionary = _restart_server(18802)
 			_check("server restart mo cong 18802", bool(r.get("ok", false)), str(r))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18802 (truoc A)", bool(rb.get("ok", false)), str(rb))
 			_step = 2
 		2:
@@ -502,7 +502,7 @@ func _phase6(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18803", bool(ra.get("ok", false)), str(ra))
 			_step = 1
 		1:
@@ -537,7 +537,7 @@ func _phase7(now: int) -> void:
 			# B van offline tu phase 5 (da free) — noi B lai
 			# tren cong hien tai 18803 truoc khi A gui #3.
 			_new_client_b()
-			var rb0: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb0: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18803 (truoc khi A gui #3)",
 				bool(rb0.get("ok", false)), str(rb0))
 			_step = 1
@@ -565,7 +565,7 @@ func _phase7(now: int) -> void:
 			var r: Dictionary = _restart_server(18804)
 			_check("server restart mo cong 18804", bool(r.get("ok", false)), str(r))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18804 (truoc A)", bool(rb.get("ok", false)), str(rb))
 			_step = 3
 		3:
@@ -591,7 +591,7 @@ func _phase7(now: int) -> void:
 			if now < _seen_at_ms + 1000:
 				return
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18804", bool(ra.get("ok", false)), str(ra))
 			_step = 6
 		6:

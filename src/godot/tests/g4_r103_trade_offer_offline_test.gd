@@ -261,7 +261,7 @@ func _phase0(now: int) -> void:
 	match _step:
 		0:
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi cong 18913", bool(ra.get("ok", false)), str(ra))
 			_step = 1
 		1:
@@ -326,7 +326,7 @@ func _phase2(now: int) -> void:
 	match _step:
 		0:
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi cong 18913", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -389,10 +389,10 @@ func _phase3(now: int) -> void:
 				_check("restart: trade nap tu file ve to_peer -1",
 					int(trl.get("to_peer", 0)) == -1, str(trl))
 			_new_client_a()
-			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An")
+			var ra: Dictionary = _ca.connect_ws("ws://127.0.0.1:%d" % _port, "player-a", "An", "mat-khau-test")
 			_check("client A noi lai cong 18914", bool(ra.get("ok", false)), str(ra))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18914", bool(rb.get("ok", false)), str(rb))
 			_step = 1
 		1:
@@ -505,7 +505,7 @@ func _phase5(now: int) -> void:
 			_check("hang doi _trade_pending co player-b",
 				_server._trade_pending.has("player-b"), str(_server._trade_pending.keys()))
 			_new_client_b()
-			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình")
+			var rb: Dictionary = _cb.connect_ws("ws://127.0.0.1:%d" % _port, "player-b", "Bình", "mat-khau-test")
 			_check("client B noi lai cong 18914", bool(rb.get("ok", false)), str(rb))
 			_step = 4
 		4:

@@ -206,7 +206,7 @@ func _phase2(now: int) -> void:
 	# Dong tran (phim B) roi noi server ngay 17.
 	_key_b()
 	var rc: Dictionary = _main.online.connect_ws(
-		"ws://127.0.0.1:%d" % TEST_PORT, "player-r95", "Test95")
+		"ws://127.0.0.1:%d" % TEST_PORT, "player-r95", "Test95", "mat-khau-test")
 	_check("connect_ws tao socket", bool(rc.get("ok", false)), str(rc))
 	_phase = 3
 	_phase_deadline_ms = now + PHASE_TIMEOUT_MS

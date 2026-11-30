@@ -14,18 +14,29 @@ extends Node
 ##     {"type":"hello","protocol":1,"player_id":"...","name":"..."}
 ##       đăng ký presence; server trả welcome + broadcast presence.
 ##       Vong 109 (auth): them "auth_token":"..." (khong bat buoc).
-##       - Id chua co: dang ky moi, server cap token moi tra lai
-##         trong welcome; token kem theo (neu co) bi bo qua (chi
-##         server moi cap token).
+##       Vong 111 (login that): them "password":"..." (mat khau
+##       dang ky / dang nhap — chi gui qua WS, server chi luu
+##       SHA-256 co muoi bang player_id, khong luu plaintext).
+##       - Id chua co: dang ky moi — BAT BUOC co password 4..64
+##         ky tu (thieu / ngan qua / dai qua → error "auth-sai");
+##         server luu hash mat khau + cap token moi tra lai trong
+##         welcome; token kem theo (neu co) bi bo qua (chi server
+##         moi cap token).
 ##       - Id da co + dang ONLINE o socket khac: token dung →
 ##         {"type":"error","reason":"da-online"}; token sai /
 ##         thieu → {"type":"error","reason":"auth-sai"}.
 ##       - Id da co + dang OFFLINE (hoac cung socket hello lai):
 ##         token dung thi vao thang (welcome khong cap token moi);
-##         token sai / thieu thi server XOAY token moi (claim lai
-##         id offline — token cu het hieu luc ngay, tra lai trong
-##         welcome). Khe ho con lai: ai cung claim lai duoc id
-##         dang offline (can login that de bit han — chua co).
+##         token sai / thieu thi phai co password DUNG (khop hash
+##         da luu) moi duoc xoay token moi; password sai / thieu
+##         → {"type":"error","reason":"auth-sai"}, KHONG xoay
+##         token (token cu van dung duoc). Vong 111 bit han khe ho
+##         vong 109: khong con claim lai id offline cua nguoi
+##         khac chi bang hello khong token.
+##       - Di tru (id dang ky truoc vong 111, chua co mat khau):
+##         hello khong token + kem password hop le thi DAT mat
+##         khau do (1 lan duy nhat) + xoay token moi; hello khong
+##         token ma khong kem password → "auth-sai".
 ##     {"type":"chat","text":"..."}  gửi chat (phải hello trước,
 ##       text 1..500 ký tự); server broadcast lại cho mọi người.
 ##     {"type":"bye"}  rời presence (đóng socket cũng rời).
@@ -268,17 +279,25 @@ extends Node
 ##     đảo, mức tiền lớn nhất trong GDD); mã món đồ tối đa 64 ký
 ##     tự; tối đa 1 đề nghị đang chờ cho mỗi người gửi; log giao
 ##     dịch đã chốt giữ 100 món gần nhất.
-##   - Auth (vong 109): player_id khong con tu khai tu do — id
-##     nao dang ky truoc thi chi chu id (nguoi giu token server
-##     cap luc hello dau) moi hello lai duoc KHI ID DANG ONLINE
-##     (token dung → "da-online", token sai / thieu → "auth-sai");
-##     id dang offline thi ai hello lai cung vao duoc (token sai /
-##     thieu thi server xoay token moi, token cu het hieu luc).
-##     Token chi la bang chung noi bo (game chua co tai khoan /
-##     mat khau) — khong phai auth manh (khong hash, khong het
-##     han); mat token thi hello lai khong token de server cap moi
-##     (client tu lam, xem PxbOnline). Khe ho con lai: claim id
-##     offline cua nguoi khac (can login that de bit han).
+##   - Auth (vong 109 + login that vong 111): player_id khong con
+##     tu khai tu do — id nao dang ky truoc thi chi chu id (nguoi
+##     giu token server cap luc hello dau) moi hello lai duoc KHI
+##     ID DANG ONLINE (token dung → "da-online", token sai /
+##     thieu → "auth-sai"); id dang offline thi hello lai phai co
+##     token dung HOAC mat khau dung moi vao duoc — token sai /
+##     thieu + mat khau sai / thieu → "auth-sai", KHONG xoay token
+##     (vong 111 bit han khe ho vong 109: truoc day ai hello lai
+##     khong token cung claim duoc id offline). Mat khau dang ky
+##     luc hello dau tien (4..64 ky tu, bat buoc); server chi luu
+##     SHA-256 co muoi bang player_id, khong luu plaintext, khong
+##     het han; mat mat khau thi phai nho chu server reset tay
+##     trong state file (xoa entry auth_passwords cua id do —
+##     xem README server). Token chi la bang chung noi bo de giu
+##     phien (khong phai mat khau); mat token thi hello lai kem
+##     mat khau de server xoay token moi (client tu lam, xem
+##     PxbOnline). Id dang ky truoc vong 111 (chua co mat khau):
+##     hello khong token kem password hop le thi dat mat khau do
+##     1 lan duy nhat; khong kem password thi "auth-sai".
 ##     Server KHÔNG quyết tiền/đồ của
 ##     ai ở đường trade — chat + presence chỉ là relay. Trade
 ##     (vòng 73): server validate + quyết toán từ sổ cái khi chấp
@@ -330,9 +349,17 @@ const MAX_PLAYER_ID_LEN := 64
 # PROVISIONAL. Server cap 1 token / player_id luc hello dau tien
 # (khong token), client giu token de chung minh minh la chu id
 # o cac lan hello sau; token sai / thieu khi id da co → tu choi
-# "auth-sai". So token toi da = so nguoi co ledger
+# "auth-sai" (id offline thi can them mat khau dung moi duoc
+# xoay token — vong 111). So token toi da = so nguoi co ledger
 # (LEDGER_MAX_PLAYERS = 256).
 const AUTH_TOKEN_LEN := 32
+# Mat khau login (vong 111): 4..64 ky tu luc dang ky id moi
+# (bat buoc). Server chi luu SHA-256 (64 ky tu hex) cua
+# "player_id:password" — muoi la player_id, khong luu plaintext;
+# chua co salt ngau nhien rieng / het han / khoa sau n lan sai.
+const AUTH_PASSWORD_MIN_LEN := 4
+const AUTH_PASSWORD_MAX_LEN := 64
+const AUTH_PASSWORD_HASH_LEN := 64
 # Chat tối đa 500 ký tự — PROVISIONAL.
 const MAX_CHAT_LEN := 500
 # Chat log giữ 100 tin gần nhất — PROVISIONAL.
@@ -456,11 +483,19 @@ var running: bool = false
 ## peer_id (int) -> {peer_id, player_id, name, joined_at_ms}.
 var players: Dictionary = {}
 ## Vong 109: so dang ky auth — player_id -> auth_token (32 ky tu
-## hex). Chi luu token (khong luu mat khau — game chua co tai
-## khoan); token la bang chung duy nhat "minh la chu id nay".
-## PERSIST qua restart (luu trong state file, xem save/load_state)
-## — doi token sau restart thi client cu khong vao lai duoc.
+## hex). Token la bang chung phien "minh la chu id nay" de hello
+## lai nhanh; mat khau that luu dang hash o _auth_passwords
+## (vong 111). PERSIST qua restart (luu trong state file, xem
+## save/load_state) — doi token sau restart thi client cu khong
+## vao lai duoc.
 var _auth_tokens: Dictionary = {}
+## Vong 111: so mat khau login — player_id -> SHA-256 hex (64 ky
+## tu) cua "player_id:password". Chi luu hash (khong luu plaintext);
+## id dang ky truoc vong 111 chua co entry o day (xem _handle_hello
+## — di tru: hello khong token kem password hop le thi dat mat khau
+## 1 lan). PERSIST qua restart (key "auth_passwords" trong state
+## file, cleaner giong auth_tokens).
+var _auth_passwords: Dictionary = {}
 ## 100 tin chat gần nhất, mỗi tin như gói broadcast.
 var chat_log: Array = []
 ## Vong 108: so tin chat bi chan vi gui qua nhanh (chong spam).
@@ -643,6 +678,8 @@ func save_state() -> Dictionary:
 		"outbid_pending": _outbid_pending.duplicate(true),
 		# Vong 109: so dang ky auth (player_id -> token).
 		"auth_tokens": _auth_tokens.duplicate(true),
+		# Vong 111: so mat khau login (player_id -> SHA-256 hex).
+		"auth_passwords": _auth_passwords.duplicate(true),
 	}
 	var text := JSON.stringify(state)
 	if text.is_empty():
@@ -829,6 +866,23 @@ func load_state() -> Dictionary:
 			if not (tok_raw is String) or not _valid_auth_token(String(tok_raw)):
 				continue
 			new_auth[pid_str] = String(tok_raw)
+	# Vong 111: nap so mat khau login — cleaner giong auth_tokens:
+	# chi giu id hop le + hash dung dinh dang 64 ky tu hex thuong;
+	# hash sai thi bo entry do (id do ve dang "chua co mat khau" —
+	# hello khong token kem password hop le se dat mat khau moi).
+	var new_pw := {}
+	var raw_pw: Variant = raw.get("auth_passwords", {})
+	if raw_pw is Dictionary:
+		for pid in (raw_pw as Dictionary).keys():
+			if new_pw.size() >= LEDGER_MAX_PLAYERS:
+				break
+			var pid_str2 := String(pid)
+			var hash_raw: Variant = (raw_pw as Dictionary)[pid]
+			if pid_str2.is_empty() or pid_str2.length() > MAX_PLAYER_ID_LEN:
+				continue
+			if not (hash_raw is String) or not _valid_password_hash(String(hash_raw)):
+				continue
+			new_pw[pid_str2] = String(hash_raw)
 	_server_day_base = int(base_raw)
 	_server_day_started_ms = int(started_raw)
 	ledger = new_ledger
@@ -843,6 +897,7 @@ func load_state() -> Dictionary:
 	_auction_pending = new_auction_pending
 	_outbid_pending = new_outbid_pending
 	_auth_tokens = new_auth
+	_auth_passwords = new_pw
 	_state_dirty = false
 	_state_last_save_ms = _now_ms()
 	return {"ok": true, "loaded": true, "path": path}
@@ -1292,6 +1347,7 @@ func start_server(p_port: int = DEFAULT_PORT) -> Dictionary:
 	ledger = {}
 	holds = {}
 	_auth_tokens = {}
+	_auth_passwords = {}
 	_server_day_base = 1
 	_server_day_started_ms = _now_ms()
 	_state_dirty = false
@@ -1396,6 +1452,8 @@ func data() -> Dictionary:
 		"holds_count": holds.size(),
 		# Vong 109: so id da dang ky auth (khong dem token).
 		"auth_registered": _auth_tokens.size(),
+		# Vong 111: so id da dat mat khau login.
+		"auth_passwords_registered": _auth_passwords.size(),
 		"server_day": server_day(),
 		"state_file": state_file(),
 		"state_dirty": _state_dirty,
@@ -1490,6 +1548,31 @@ static func _valid_auth_token(token: String) -> bool:
 	return true
 
 
+# Vong 111: mat khau hop le de dang ky / dat lai — 4..64 ky tu
+# (khong gioi han ky tu, ke ca khoang trang trong).
+static func _valid_password(password: String) -> bool:
+	return password.length() >= AUTH_PASSWORD_MIN_LEN \
+		and password.length() <= AUTH_PASSWORD_MAX_LEN
+
+
+# Vong 111: hash mat khau de luu — SHA-256 cua "player_id:password"
+# (muoi la player_id, chong tra bang rainbow chung cho nhieu id).
+# Chi luu hash nay, khong bao gio luu / log plaintext.
+static func _password_hash(player_id: String, password: String) -> String:
+	return (player_id + ":" + password).sha256_text()
+
+
+# Vong 111: hash hop le — dung 64 ky tu hex thuong (SHA-256).
+static func _valid_password_hash(hash: String) -> bool:
+	if hash.length() != AUTH_PASSWORD_HASH_LEN:
+		return false
+	for i in range(hash.length()):
+		var c := hash[i]
+		if not ((c >= "0" and c <= "9") or (c >= "a" and c <= "f")):
+			return false
+	return true
+
+
 func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 	var proto: Variant = msg.get("protocol", PROTOCOL_VERSION)
 	if (proto is int or proto is float) and int(proto) != PROTOCOL_VERSION:
@@ -1507,14 +1590,20 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 		_send_to(from_peer, {"type": "error", "reason": "server-day"})
 		dropped_packets += 1
 		return
-	# Vong 109 (auth): id da dang ky thi chi chu id (token dung)
-	# moi vao duoc KHI ID DANG ONLINE; id dang offline thi ai
-	# hello lai cung vao duoc (token sai / thieu thi server xoay
-	# token moi — token cu het hieu luc ngay). Id moi thi chi
-	# dang ky khi chua co (token kem theo — neu co — bi bo qua,
-	# chi server moi cap). Token cap / xoay moi tra lai trong
-	# welcome; hello lai bang token dung thi welcome de trong.
+	# Vong 109 (auth) + vong 111 (login that): id da dang ky thi
+	# chi chu id moi vao duoc — token dung (hello lai nhanh) HOAC
+	# mat khau dung (khoi phuc khi mat token). Id dang offline ma
+	# token sai / thieu + mat khau sai / thieu thi tu choi
+	# "auth-sai" va KHONG xoay token (vong 111 bit han khe ho
+	# vong 109: truoc day ai hello khong token cung claim duoc
+	# id offline). Id moi thi chi dang ky khi kem password hop
+	# le (4..64 ky tu) — token kem theo (neu co) bi bo qua, chi
+	# server moi cap. Id cu chua co mat khau (dang ky truoc vong
+	# 111): hello khong token kem password hop le thi DAT mat
+	# khau do 1 lan + xoay token moi; khong kem password thi
+	# "auth-sai".
 	var token := String(msg.get("auth_token", "")).strip_edges()
+	var password := String(msg.get("password", ""))
 	var issued_token := ""
 	if _auth_tokens.has(player_id):
 		var stored := String(_auth_tokens[player_id])
@@ -1527,17 +1616,45 @@ func _handle_hello(from_peer: int, msg: Dictionary) -> void:
 				_send_to(from_peer, {"type": "error", "reason": "da-online"})
 			dropped_packets += 1
 			return
-		if token != stored:
-			# Id offline + token sai / thieu: xoay token moi (claim
-			# lai id offline); token cu het hieu luc ngay.
-			issued_token = new_auth_token()
-			_auth_tokens[player_id] = issued_token
-			_mark_state_dirty()
+		if token == stored:
+			# Token dung: vao thang, khong cap token moi.
+			pass
+		elif _auth_passwords.has(player_id):
+			# Id offline + token sai / thieu: chi mat khau dung
+			# moi duoc xoay token moi (token cu het hieu luc ngay).
+			if _valid_password(password) \
+					and String(_auth_passwords[player_id]) == _password_hash(player_id, password):
+				issued_token = new_auth_token()
+				_auth_tokens[player_id] = issued_token
+				_mark_state_dirty()
+			else:
+				_send_to(from_peer, {"type": "error", "reason": "auth-sai"})
+				dropped_packets += 1
+				return
+		else:
+			# Di tru (id cu chua co mat khau): hello khong token
+			# kem password hop le thi DAT mat khau do 1 lan +
+			# xoay token moi; khong kem password thi tu choi.
+			if _valid_password(password):
+				_auth_passwords[player_id] = _password_hash(player_id, password)
+				issued_token = new_auth_token()
+				_auth_tokens[player_id] = issued_token
+				_mark_state_dirty()
+			else:
+				_send_to(from_peer, {"type": "error", "reason": "auth-sai"})
+				dropped_packets += 1
+				return
 	else:
 		if _auth_tokens.size() >= LEDGER_MAX_PLAYERS:
 			_send_to(from_peer, {"type": "error", "reason": "server-day"})
 			dropped_packets += 1
 			return
+		# Id moi: bat buoc co password hop le moi dang ky duoc.
+		if not _valid_password(password):
+			_send_to(from_peer, {"type": "error", "reason": "auth-sai"})
+			dropped_packets += 1
+			return
+		_auth_passwords[player_id] = _password_hash(player_id, password)
 		issued_token = new_auth_token()
 		_auth_tokens[player_id] = issued_token
 		_mark_state_dirty()
