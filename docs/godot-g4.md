@@ -14711,6 +14711,81 @@ cancel: người gửi không nhận được `trade_declined` /
 
 1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (V110/V111).
 2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
-   `ws://` thuần) + salt ngẫu nhiên riêng cho hash mật khẩu.
+   `ws://` thuần) + salt ngẫu nhiên riêng cho hash mật khẩu — salt
+   ĐÃ XONG ở vòng 112 (xem §133), chỉ còn VPS/TLS.
+3. Polish G4 §1.4: không còn mục nào; 2 lưu ý live check V108 (tap
+   nhiều ô chậm, đổi map giữa đường đi) vẫn chưa làm.
+
+## 133. Vòng 112 — Salt ngẫu nhiên riêng cho hash mật khẩu (30/11 ~08:00–10:30)
+
+### 133.1 Việc làm
+
+- Đầu vòng: đẩy lại push V111 bị chặn (xem §132.4 — XONG, commit
+  code `15cb228b` + docs `9fe100c7`).
+- Server `pxb_server.gd`: entry mật khẩu đổi từ String (SHA-256 của
+  "player_id:password", muối = player_id) sang `{"salt": <32 ký tự
+  hex ngẫu nhiên riêng>, "hash": SHA-256 của
+  "salt:player_id:password"}`; `_new_password_salt()` dùng
+  `Crypto.generate_random_bytes(16)` (giống token);
+  `_salted_password_hash()`, `_valid_password_salt()`,
+  `_valid_password_entry()` (đúng 2 khóa), `_password_matches()`
+  (chấp nhận cả 2 dạng), `_store_password()` (sinh salt mới mỗi
+  lần đặt / nâng cấp). `_password_hash()` cũ giữ lại cho di trú.
+- Di trú: entry cũ dạng String vẫn verify được; đăng nhập đúng mật
+  khẩu thì tự nâng cấp lên dạng salted ngay trong lần hello đó
+  (sai thì không nâng cấp, không xoay token); salt giữ nguyên qua
+  các lần xoay token sau (chỉ đổi khi đặt lại mật khẩu).
+- Cleaner lúc nạp state: chấp nhận cả String cũ hợp lệ lẫn dict
+  salted hợp lệ; bỏ entry thiếu / thừa khóa, salt / hash sai định
+  dạng, kiểu lạ.
+- `server/README.md`: mục "Login thật" cập nhật sang dạng salted +
+  di trú. Test r111: assertion state-file sửa sang kiểm tra entry
+  salted (hash khớp salt riêng + id + password).
+
+### 133.2 Test mới + hồi quy
+
+- Test mới `g4_r112_server_salt_test.gd`: **66/66 PASS** ngay lần
+  đầu (cổng 18769, state `/tmp/pxb_r112_state.json`): salt 32 hex +
+  khác nhau mỗi lần sinh; hash salted khác hash cũ; 2 id cùng mật
+  khẩu cho 2 salt + 2 hash khác nhau; entry thiếu / thừa khóa, salt
+  hoa, hash ngắn, kiểu lạ đều bị loại; matches cả 2 dạng; store lại
+  xoay salt mới; trên socket thật: đăng ký 2 id cùng mật khẩu →
+  file lưu 2 entry salted khác salt/hash, không plaintext; 6 entry
+  bẩn bị bỏ khi nạp (chỉ giữ 3 hợp lệ); entry cũ String: password
+  sai → auth-sai + không nâng cấp, password đúng → xoay token +
+  nâng cấp lên salted (hash khớp salt mới), token cũ chết, password
+  sai sau nâng cấp → auth-sai, password đúng → xoay token mới,
+  salt giữ nguyên qua lần xoay sau; persist qua restart lần 2
+  (password salted vẫn xoay token được).
+- Hồi quy đầy đủ: **122/122 suite OK, 0 FAIL** (lần sạch thứ 31;
+  5.234 check đếm được từ log + 3 suite chẩn đoán không đếm check +
+  probe) (log `hidden_files/regression-2026-11-30-0745-v112.log`);
+  r111 vẫn 78/78.
+- `--check-only` pxb_server.gd exit 0; scene Main 120 frame exit 0,
+  không ERROR/warning.
+
+### 133.3 Export — pck mới `86955b34`
+
+- Export web exit 0: pck 28.280.828 byte, SHA `86955b34` (V111
+  `c7f72b0a`, +15.516 byte), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8213).
+- Không browser-verify (thay đổi server-side + login — tiền lệ
+  V100–V103, V111).
+
+### 133.4 Push main V112 — XONG
+
+- Push — XONG: code+test commit `64261afcd8c069ee1a20309e81e659b478fb0b7b`
+  (6 file, thành công ngay lần 1; đã verify bằng `list_commits`, sync
+  record đã ghi — 497 entries); docs đính chính §133.4 thành "XONG" +
+  SHA thật rồi đẩy lần 2 trong cùng vòng (xem sync record).
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên deploy
+  tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111 `c7f72b0a` +
+  pck V112 `86955b34` CHƯA deploy (chờ phê duyệt như V110).
+
+### 133.5 Việc tiếp theo — Vòng 113
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (V110/V111/V112).
+2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
+   `ws://` thuần).
 3. Polish G4 §1.4: không còn mục nào; 2 lưu ý live check V108 (tap
    nhiều ô chậm, đổi map giữa đường đi) vẫn chưa làm.
