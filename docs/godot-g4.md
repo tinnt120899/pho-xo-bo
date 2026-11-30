@@ -15036,10 +15036,14 @@ cancel: người gửi không nhận được `trade_declined` /
 - Live check V108 (curl): `tinnt120899.github.io/pho-xo-bo/` 200,
   `versions.json` vẫn pin pck `60930b17` — V108 vẫn live.
 
-### 136.4 Push main V115 — CHƯA CHẠY (điền SHA sau khi push)
+### 136.4 Push main V115 — XONG
 
-- Push — CHƯA CHẠY: script verify mới
-  `tools/godot/pxb-browser-verify-v115.py` (1 file mới) + docs §136.
+- Push — XONG: script verify mới commit
+  `adc03fc1195c1dbc40063c36b986fb6e273da8b0` (1 file, thành công ngay
+  lần 1; đã verify bằng `list_commits`, sync record đã ghi — 503
+  entries); docs §136 commit
+  `06688d91a590807a7627674ced8192759e1bfe54` (đính chính §136.4 thành
+  "XONG" + SHA thật rồi đẩy lần 2 trong cùng vòng — xem sync record).
 - Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
   deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111
   `c7f72b0a` + V112 `86955b34` + V113 `e377a613` + V114 `9e2b8e90`
