@@ -3868,7 +3868,7 @@ func _resolve_label_overlaps() -> void:
 			var shifted := false
 			for dx in [40.0, 80.0, 120.0, 160.0, -40.0, -80.0, -120.0, -160.0]:
 				var cand := Rect2(r.position + Vector2(dx, 0), r.size)
-				cand.position.x = clampf(cand.position.x, 16.0, 704.0 - r.size.x)
+				cand.position.x = clampf(cand.position.x, Marker.LABEL_EDGE_MARGIN_LEFT, 720.0 - Marker.LABEL_EDGE_MARGIN_RIGHT - r.size.x)
 				if cand.position.x == r.position.x:
 					continue
 				var hit := false
@@ -3927,7 +3927,7 @@ func _resolve_label_overlaps() -> void:
 					r.position.y = best_y
 		else:
 			r.position.y = best_y
-		r.position.x = clampf(r.position.x, 16.0, 704.0 - r.size.x)
+		r.position.x = clampf(r.position.x, Marker.LABEL_EDGE_MARGIN_LEFT, 720.0 - Marker.LABEL_EDGE_MARGIN_RIGHT - r.size.x)
 		r.position.y = clampf(r.position.y, 190.0, LABEL_BOTTOM_MAX - r.size.y)
 		placed.append(r)
 		e["mk"].label_override = r
@@ -4053,7 +4053,7 @@ func _nudge_clear_of_signs(cand: Rect2, signs: Array[Rect2], hard_obstacles: Arr
 		return cand
 	for dx in [40.0, -40.0, 80.0, -80.0, 120.0, -120.0, 160.0, -160.0]:
 		var shifted := Rect2(cand.position + Vector2(dx, 0.0), cand.size)
-		shifted.position.x = clampf(shifted.position.x, 16.0, 704.0 - cand.size.x)
+		shifted.position.x = clampf(shifted.position.x, Marker.LABEL_EDGE_MARGIN_LEFT, 720.0 - Marker.LABEL_EDGE_MARGIN_RIGHT - cand.size.x)
 		if shifted.position.x == cand.position.x:
 			continue
 		var grown := shifted.grow(LABEL_GAP)

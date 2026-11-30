@@ -7,6 +7,8 @@ extends Node2D
 ## Nhan ten co nen sang + vien de doc tren moi nen (khong chu tran).
 
 var event_data: Dictionary = {}
+var map_id := 0  # IsoMap dat luc tao marker (build): nhan craft Map002
+	# dich trai de tranh bien sap ben (xem CRAFT_LABEL_SHIFT_MAP2).
 var font: Font = null
 var label_layer: CanvasLayer = null  # Lop nhan rieng (Main tao): nhan
 	# luon ve TREN nhan vat + HUD che, khong bi y-sort che mat nua.
@@ -25,7 +27,11 @@ var label_override := Rect2()  # Main dat sau khi chong-chong o khong
 # cua Marker (khong phai Control tren CanvasLayer) — di theo NPC khi
 # camera cuon/zoom, khong loi lung tren troi. Chi hien khi nguoi
 # choi o gan (Main tinh khoang cach theo o, xem set_label_near).
-const NPC_LABEL_TOP := -170.0  # Tren dau anh 104px, cach ~40 world.
+# Vong 63: TEX_HEIGHT 104 -> 128 nen dinh dau len -125 world
+# (128 x 204/208 noi dung anh); nhan doi len -180 de giu khe
+# ~23 world (~29px man hinh o zoom 1.25) tren dau, khong cham
+# toc; cong thuc: -180 = -(125 dinh dau + 23 khe + 32 cao nhan).
+const NPC_LABEL_TOP := -180.0  # Tren dau anh 128px, cach ~23 world.
 const LABEL_NEAR_TILES := 5  # Manhattan <= 5 o moi hien nhan NPC.
 var _label_near := true  # Main dat moi frame theo khoang cach.
 var _label_world := false  # True: _label la con cua Marker (NPC).
@@ -34,6 +40,25 @@ var _label_world := false  # True: _label la con cua Marker (NPC).
 # panel y ~173) nen nhan chi can kep duoi y=190px man hinh (truoc
 # day HUD cao 236px nen kep 268px).
 const HUD_BOTTOM_SCREEN := 190.0
+# Vong 118: le mep man hinh cho nhan CanvasLayer (hotspot/craft/
+# door) — BAT DOI XUNG, co ly do rieng tung ben:
+#  * Phai 28px: 16px cu doc nhu cham mep phai o anh that V117
+#    ("Goc phe lieu cho" Map002 bi kep o mep phai 704).
+#  * Trai GIU 16px: day nhan kep-trai sang phai se de bien sap —
+#    r65 chung minh "Goc Che Tao" o camera (9,2) chi cach bien
+#    GIA VI ~8px; le trai 28px day mep phai nhan tu ~239 len ~251,
+#    de bien 3,5x15px (hoi quy vong 118). Main dung chung 2 hang
+#    nay (xem _resolve_label_overlaps / _nudge_clear_of_signs).
+const LABEL_EDGE_MARGIN_LEFT := 16.0
+const LABEL_EDGE_MARGIN_RIGHT := 28.0
+# Vong 45: nhan "Goc Che Tao" Map002 de len bien "GIA VI" cua sap
+# ben tuong (bien 52x12 o o (11,6); anh that r45-01-map2.png: nhan
+# che mat "GI", chi con "A VI"). Dich nhan sang trai 48px man
+# hinh CHI tren Map002: mep phai nhan 520 -> 472, bien bat dau
+# ~x500, khe ~28px (> LABEL_GAP 12). Tuong doi giua nhan va bien
+# khong doi khi camera cuon (ca hai neo theo o the gioi) nen dich
+# co dinh la du; Map001 khong co sap ben kieu nay nen khong dich.
+const CRAFT_LABEL_SHIFT_MAP2 := 48.0
 # Cach mep toi thieu ~20px man hinh o zoom 1.6 (13 world units).
 const EDGE_MARGIN_WORLD := 13.0
 
@@ -445,7 +470,12 @@ func label_screen_rect() -> Rect2:
 	var w := tw + 20.0
 	var h := 38.0
 	var pos := Vector2(sp2.x + (wr.size.x * cam2.zoom.x - w) / 2.0, sp2.y + (wr.size.y * cam2.zoom.y - h) / 2.0)
-	pos.x = clampf(pos.x, 16.0, 720.0 - 16.0 - w)
+	# Vong 45: dich nhan craft Map002 sang trai tranh bien sap ben
+	# (xem CRAFT_LABEL_SHIFT_MAP2) — truoc khi kep mep de kep van
+	# bao ve mep trai.
+	if String(event_data.get("kind", "")) == "craft" and map_id == 2:
+		pos.x -= CRAFT_LABEL_SHIFT_MAP2
+	pos.x = clampf(pos.x, LABEL_EDGE_MARGIN_LEFT, 720.0 - LABEL_EDGE_MARGIN_RIGHT - w)
 	# Day man hinh toi da y=1200 (truoc 1264): nhan cua ra sat mep
 	# duoi gan bi cat (kiem live 14:34). Resolver kep lai lan nua.
 	pos.y = clampf(pos.y, HUD_BOTTOM_SCREEN, 1200.0 - h)
@@ -484,8 +514,9 @@ func _anchor_rect() -> Rect2:
 	# Vi tri nhan theo loai (sua 20/11 12:30, kiem live): nhan nam tren
 	# CanvasLayer rieng nen KHONG bao gio bi nhan vat che nua — cac
 	# muc "che mat" cu het hieu luc. Dat theo vi tri that tren anh:
-	#  * NPC -170 (tren dau 104px, cach 40px): -144 cu nam dung tren
-	#    duong noi mat tien/dat; day len -170 cho thoat khoi duong noi.
+	#  * NPC -180 (tren dau 128px, cach ~23 world): -170 cu (cho
+	#    anh 104px) chi cach dinh dau moi ~13 world — nhan gan
+	#    cham toc; day len -180 cho thoat khoi dinh dau moi.
 	#  * Goc che tao -40 (TREN bieu tuong): +24 cu de xuong dung
 	#    cho nguoi choi spawn (4,5) — nhan che mat nguoi choi luc
 	#    spawn (loi 20/11 12:30). Dat tren nhu hotspot: y 316-342,
