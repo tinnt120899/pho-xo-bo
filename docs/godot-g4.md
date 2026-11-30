@@ -15187,7 +15187,8 @@ cancel: người gửi không nhận được `trade_declined` /
 
 ### 138.3 Push main V117 — XONG
 
-- Push — XONG: docs commit `<SHA>` (1 file: `docs/godot-g4.md`
+- Push — XONG: docs commit
+  `1be2e2c00de5a40bf29afe4542b7756c0caad018` (1 file: `docs/godot-g4.md`
   §138; script verify + ảnh/log nằm ở goal hidden_files, không
   thuộc repo). Đã verify bằng `list_commits`, sync record đã ghi.
 
