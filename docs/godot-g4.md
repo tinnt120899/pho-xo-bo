@@ -14789,3 +14789,90 @@ cancel: người gửi không nhận được `trade_declined` /
    `ws://` thuần).
 3. Polish G4 §1.4: không còn mục nào; 2 lưu ý live check V108 (tap
    nhiều ô chậm, đổi map giữa đường đi) vẫn chưa làm.
+
+## 134. Vòng 113 — Tap-to-move nhanh + không đổi map giữa đường đi (30/11 ~10:15–11:00)
+
+### 134.1 Việc làm — 2 lưu ý live check V108
+
+- Lưu ý 1 "tap nhiều ô chậm" (live check V108 29/11 19:22):
+  tap-to-move đi 0,15s/ô như bước tay — xuyên map 12×9 (tới ~19
+  ô) mất ~2,9s. Nay `player.gd` thêm `AUTO_MOVE_TIME := 0.08`
+  (gấp đôi tốc độ); `_try_step(dir, p_auto)` ghi `_step_time`
+  của bước đang chạy, `_process` dùng `_step_time` thay cho
+  `MOVE_TIME` cố định; chỉ bước theo đường tap
+  (`_step_toward_auto`) truyền `p_auto = true`. Bước tay
+  (WASD/D-pad/giữ phím/queue) giữ 0,15s/ô như cũ.
+- Lưu ý 2 "có thể đổi map giữa đường đi": bước lên ô cửa là
+  chuyển map ngay (`Main._on_player_moved_to` → `_transfer`), mà
+  BFS cũ coi cửa như ô thường — tap đích xa mà đường ngắn nhất
+  xuyên cửa (5,4) thì đang đi dở bị quăng sang map khác, đích tap
+  không bao giờ tới (vd (4,5)→(5,1) qua (5,4)). Nay
+  `_find_path(from, to, allow_doors := false)` bỏ qua ô cửa trừ
+  khi đích chính là ô cửa (chạm thẳng cửa vẫn sang khu — có ý);
+  `_is_door()` đọc `iso_map.event_at()` kind "door";
+  `path_needs_door(t)` cho biết đích chỉ tới được khi chấp nhận
+  xuyên cửa. `main.gd` thêm `_tap_to(wt)` dùng chung ở cả 2 chỗ
+  tap (trong biên + kẹp ngoài hình thoi): đặt đích rồi toast "Đi
+  qua cửa mới tới được — chạm vào cửa để sang khu khác." khi
+  `path_needs_door()` đúng, thay vì đứng yên im lặng.
+- Quyết Bậc 1 (Center tự quyết — polish theo quan sát live đã
+  có, không cần chủ): không đổi hành vi bước tay lên cửa
+  (WASD/D-pad vẫn chuyển map như cũ); chỉ đường tap tự động mới
+  tránh cửa.
+
+### 134.2 Test mới + hồi quy
+
+- Test mới `tests/g4_r113_tap_polish_test.gd`: **25/25 PASS**
+  (lần đầu 24/25: test tính sai đi tay 5 ô — queue nối bước ngay
+  trong lần gọi hoàn thành nên hết 40 lần `_process(0.02)`,
+  không phải 45; đã sửa test theo số thật, chạy lại PASS hết):
+  - Đơn vị Player + IsoMap Map001: bước tay 1 ô = 8 lần gọi
+    (`_step_time` 0,15), bước tap 1 ô = 5 lần gọi (`_step_time`
+    0,08); đường tap (4,5)→(5,1) 5 bước không qua (5,4),
+    `path_needs_door` false, đi hết 25 lần gọi; đi tay 5 ô
+    (4,5)→(9,5) hết 40 lần gọi — tap nhanh hơn tay; tap thẳng
+    cửa (5,4) đường 2 bước tới cửa, không báo cần cửa.
+  - Mức Main: chạm màn hình vào ô (5,1) qua `_unhandled_input`
+    thật → ghi "chạm (5,1)", đường 5 bước tránh cửa, tới đích,
+    `current_map_id` vẫn 1, không toast cửa.
+  - Map hành lang tổng hợp (tường kín, chỉ hàng y=4 thông, cửa
+    (5,4)): đường tránh cửa rỗng, `path_needs_door((8,4))`
+    true, `_tap_to` toast "Đi qua cửa..." + nhân vật đứng yên ở
+    (2,4).
+- Hồi quy đầy đủ: **123/123 suite OK, 0 FAIL** (lần sạch thứ 32;
+  5.259 check đếm được từ log — tăng đúng 25 so với V112, là
+  test r113); r113 25/25 trong log; `run_regression.sh` đã thêm
+  r113 vào list (log
+  `hidden_files/regression-2026-11-30-1045-v113.log`).
+- `--check-only` player.gd + main.gd + test r113 exit 0; scene
+  Main 120 frame exit 0, không ERROR/warning.
+
+### 134.3 Export — pck mới `e377a613`
+
+- Export web exit 0: pck 28.287.336 byte, SHA `e377a613` (V112
+  `86955b34`, +6.508 byte), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng
+  8214).
+- Không browser-verify trong vòng này (thay đổi logic di chuyển
+  + toast — cần kiểm bằng mắt ở vòng sau / parent agent).
+
+### 134.4 Push main V113 — XONG
+
+- Push — XONG: code+test commit
+  `040def90a68cf4b6022560f916dfa095130a1962` (5 file, thành công
+  ngay lần 1; đã verify bằng `list_commits`, sync record đã ghi
+  — 499 entries); docs đính chính §134.4 thành "XONG" + SHA thật
+  rồi đẩy lần 2 trong cùng vòng (xem sync record).
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
+  deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111
+  `c7f72b0a` + V112 `86955b34` + V113 `e377a613` CHƯA deploy (chờ
+  phê duyệt như V110).
+
+### 134.5 Việc tiếp theo — Vòng 114
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (V110/V111/V112/V113).
+2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
+   `ws://` thuần).
+3. Browser-verify V113 bằng trình duyệt thật (tap (5,1) không đổi
+   map giữa đường + tốc độ tap nhanh hơn thấy được bằng mắt); 2
+   lưu ý live V108 nay đã sửa xong.
