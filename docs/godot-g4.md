@@ -14876,3 +14876,105 @@ cancel: người gửi không nhận được `trade_declined` /
 3. Browser-verify V113 bằng trình duyệt thật (tap (5,1) không đổi
    map giữa đường + tốc độ tap nhanh hơn thấy được bằng mắt); 2
    lưu ý live V108 nay đã sửa xong.
+
+## 135. Vòng 114 — Browser-verify V113 bằng Chromium thật + test tap cửa (30/11 ~11:05–11:40)
+
+### 135.1 Việc làm — browser-verify V113 (mục 3 của §134.5)
+
+- V113 trước đó chưa từng chạy trên trình duyệt thật. Vòng này chạy
+  Playwright Chromium 1255 headless + SwiftShader WebGL2 trên VM
+  (venv `/tmp/pxb-venv`, `playwright` cài bằng pip trong venv vì
+  pip hệ thống bị khóa PEP 668) với bản build local V113
+  (pck `e377a613`, serve `src/godot-build/` cổng 8221, HTTP 200).
+  Script mới `tools/godot/pxb-browser-verify-v114.py` (đã commit vào
+  repo để tái dùng; bản chạy giữ ở
+  `hidden_files/pxb-browser-verify-v114.py` + `...-v114b.py`):
+  mở game, bấm "Bắt đầu chơi", đọc `window.__pxb_tile` /
+  `__pxb_map` để xác nhận khách quan thay vì chỉ nhìn ảnh.
+- Kết quả vòng 1: 8/9 bước OK, console 0 error / 0 pageerror.
+  Tap (5,1) từ spawn (4,5): tới đích sau 4,9s wall, map vẫn 1
+  (BFS tránh cửa đúng như V113); tap thẳng cửa (5,4): sang Map002
+  sau 3,8s; spawn đúng (4,5)/map 1. Bước 3 FAIL: tap ô cửa (5,4)
+  khi đang đứng trên cửa ở Map002 thì không về Map001, `_last_input`
+  vẫn "chạm (5,4)", không toast, không đổi tile.
+- Chẩn đoán FAIL bước 3 (không phải lỗi game): probe headless mới
+  `tests/g4_r114_door_tap_test.gd` chạy **3/3 PASS** — tap đúng ô
+  cửa đang đứng chuyển map ngay cả khi gọi `_unhandled_input`
+  trực tiếp. Bằng chứng tọa độ: probe tính vị trí màn hình của ô
+  (5,4) bằng `get_canvas_transform()` ngay sau chuyển map là
+  (393,9, 962,6), lệch ~34px so với (360, 971,25) mà script
+  browser tính từ camera đã settle — camera còn đang smoothing
+  (speed 10) sau chuyển map, dưới SwiftShader FPS thấp nên sau
+  1,5s chờ vẫn chưa settle hẳn; cú tap rơi sang ô kề bị chặn, mà
+  `_nearest_walkable` của ô đó lại là chính ô (5,4) đang đứng nên
+  `_tap_to` thành no-op, không để lại dấu vết. Label/marker đều
+  `MOUSE_FILTER_IGNORE` nên không phải Control ăn click.
+- Chạy lại vòng 1b (`pxb-browser-verify-v114b.py`, chờ camera
+  settle 5s sau mỗi lần chuyển map + bước khỏi cửa rồi tap lại):
+  **11/11 bước OK**, console 0 error / 0 pageerror — tap ô cửa
+  đang đứng về Map001 chỉ 0,4s sau khi tap; tap cửa từ ô kề
+  (5,5) về Map001 0,2s. Bài học cho script verify sau này: sau
+  mỗi lần chuyển map phải chờ camera settle đủ lâu (5s dưới
+  SwiftShader) trước khi tính tọa độ tap từ vị trí player.
+- Live check V108 (site thật): Chromium trên VM KHÔNG mở được
+  `https://tinnt120899.github.io/pho-xo-bo/` — 2 lần đều
+  `net::ERR_TUNNEL_CONNECTION_FAILED` ở `page.goto`, trong khi
+  `curl` cùng VM trả 200 cho index + `versions.json` (pin pck
+  `60930b17` = V108 vẫn live). Kết luận: lỗi egress của Chromium
+  trên VM, không phải site sập; live V108 vẫn lên (kiểm bằng curl),
+  nhưng chưa browser-verify được bản live trong vòng này — cần
+  parent agent chạy browser task trên máy thật hoặc sửa egress
+  Chromium trên VM.
+
+### 135.2 Test mới + hồi quy
+
+- Test mới `tests/g4_r114_door_tap_test.gd`: **3/3 PASS** (spawn
+  (4,5)/map 1; tap cửa (5,4) sang Map002; tap đúng ô cửa đang
+  đứng về Map001). Đã thêm vào `tools/godot/run_regression.sh`.
+- Hồi quy đầy đủ: **124/124 suite OK, 0 FAIL** (lần sạch thứ 33;
+  5.262 check đếm được từ log — tăng đúng 3 so với V113, là test
+  r114). Lỗi vận hành khi chạy: lần đầu chạy bản sao script hồi quy
+  trong `hidden_files/` thì 124/124 FAIL exit 127 (binary không
+  thấy) vì dòng `cd "$(dirname "$0")/../.."` chỉ đúng khi chạy
+  `tools/godot/run_regression.sh` từ gốc repo — bản sao trong
+  `hidden_files/` không chạy được trực tiếp; đã chạy lại đúng bằng
+  `bash tools/godot/run_regression.sh` từ gốc repo thì sạch.
+  (Bẫy đã biết cho vòng sau: chỉ chạy script hồi quy trong repo.)
+- `--check-only` test r114 exit 0; scene Main 120 frame exit 0,
+  không ERROR/warning.
+
+### 135.3 Export — pck mới `9e2b8e90`
+
+- Export web exit 0: pck 28.289.900 byte, SHA `9e2b8e90` (V113
+  `e377a613`, +2.564 byte — chỉ thêm file test r114, không đổi
+  code game), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng
+  8221, trước khi tắt server). Lỗi gặp khi export: lần đầu chạy
+  `--export-release Web src/godot-build/index.html` từ gốc repo
+  thì fail "Target folder does not exist" vì đường dẫn export
+  tính theo project dir — phải `cd src/godot` rồi export
+  `../godot-build/index.html` như các vòng trước.
+- Browser-verify ở §135.1 chạy trên pck V113 `e377a613` (chưa
+  export lại lúc đó); pck V114 `9e2b8e90` chỉ khác ở file test
+  kèm theo nên hành vi game không đổi — không export-verify lại.
+
+### 135.4 Push main V114 — XONG
+
+- Push — XONG: code+test commit
+  `a714b564e155b0e494009bc7203386f3b4941355` (3 file, thành công
+  ngay lần 1; đã verify bằng `list_commits`, sync record đã ghi
+  — 501 entries); docs đính chính §135.4 thành "XONG" + SHA thật
+  rồi đẩy lần 2 trong cùng vòng (xem sync record).
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
+  deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111
+  `c7f72b0a` + V112 `86955b34` + V113 `e377a613` + V114 `9e2b8e90`
+  CHƯA deploy (chờ phê duyệt như V110).
+
+### 135.5 Việc tiếp theo — Vòng 115
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới
+   (V110/V111/V112/V113/V114).
+2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
+   `ws://` thuần).
+3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
+   (Chromium trên VM không ra được github.io — xem §135.1).
