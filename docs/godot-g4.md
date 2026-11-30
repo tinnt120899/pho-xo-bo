@@ -14576,3 +14576,141 @@ cancel: người gửi không nhận được `trade_declined` /
    đang offline** (V109 §130.1) + VPS/TLS cho `wss://` (launcher +
    README đã ghi rõ server chỉ nghe `ws://` thuần).
 3. Polish G4 §1.4: không còn mục nào.
+
+## 132. Vòng 111 — login thật bằng mật khẩu (29/11 ~20:40–)
+
+### 132.1 Việc làm — mật khẩu login + ô nhập trong điện thoại
+
+- **Bịt khe hở V109 §130.1** — trước vòng này, id đang offline thì ai
+  hello lại không token cũng vào được (server xoay token mới). Vòng này
+  làm login thật, chốt mục 2 của §131.5 (phần login; còn lại VPS/TLS
+  cho `wss://`).
+- Server (`src/godot/server/pxb_server.gd`): hằng mới
+  `AUTH_PASSWORD_MIN_LEN := 4` / `AUTH_PASSWORD_MAX_LEN := 64` /
+  `AUTH_PASSWORD_HASH_LEN := 64`; registry `_auth_passwords`
+  (player_id → SHA-256 hex của `"player_id:password"` — muối là
+  player_id, không lưu plaintext, không log mật khẩu), persist trong
+  state file key `auth_passwords` (cleaner như `auth_tokens`: bỏ id
+  rỗng/quá 64 ký tự, hash sai định dạng; cap `LEDGER_MAX_PLAYERS` =
+  256; file cũ không có key vẫn nạp được); `data()` thêm
+  `auth_passwords_registered`; reset ở `start_server`.
+- Luật xử lý `hello` mới (theo player_id):
+  - Id chưa có: BAT BUOC có password 4..64 ký tự (thiếu / ngắn quá /
+    dài quá → error `auth-sai`, không đăng ký); lưu hash + cấp token
+    mới trong welcome.
+  - Id đã có + ĐANG ONLINE ở socket khác: như V109 (token đúng →
+    `da-online`, token sai/thiếu → `auth-sai`).
+  - Id đã có + ĐANG OFFLINE (hoặc cùng socket hello lại): token đúng
+    → vào thẳng (welcome không cấp token mới); token sai/thiếu thì
+    CHỈ password đúng (khớp hash đã lưu) mới được xoay token mới;
+    password sai/thiếu → `auth-sai`, KHÔNG xoay token (token cũ vẫn
+    dùng được).
+  - Di trú (id đăng ký trước V111, chưa có mật khẩu): hello không
+    token kèm password hợp lệ thì ĐẶT mật khẩu đó (1 lần duy nhất) +
+    xoay token mới; không kèm password → `auth-sai`.
+  - Kiểm tra server đầy (`MAX_PLAYERS` = 64) vẫn đặt TRƯỚC khi cấp
+    token / đăng ký mật khẩu.
+- Client (`src/godot/scripts/pxb_online.gd`): `ws_auth_password`
+  (CHỈ trong bộ nhớ phiên — KHÔNG vào `data()` / file / localStorage),
+  const `WS_PASSWORD_MIN_LEN/MAX_LEN := 4/64`; `set_ws_auth_password()`
+  (validate 4..64, sai thì xóa + trả false), `clear_ws_auth_password()`;
+  `connect_ws()` thêm tham số `password` (rỗng thì giữ mật khẩu phiên
+  cũ); hello kèm key `password` khi có; `reset_state()` xóa cả mật
+  khẩu. `auth-sai` thì client xóa cả token + mật khẩu trong bộ nhớ
+  (giữ id) — nối lại phải nhập lại mật khẩu.
+- Main (`main.gd`): tab Tin nhắn khi CHƯA nối chat hiện ô nhập mật khẩu
+  (`LineEdit`, `secret = true`, tối đa 64 ký tự, placeholder "Mật khẩu
+  chat (lần đầu: đặt mật khẩu mới, ≥4 ký tự)…") + nút kết nối cũ;
+  `_on_ws_connect_pressed` đọc ô mật khẩu rồi truyền cho `connect_ws`;
+  toast `auth-sai` đổi thành "Sai mật khẩu hoặc tài khoản chưa đăng ký
+  — kiểm tra lại mật khẩu rồi nối lại."
+- `src/godot/server/README.md`: thêm mục "Login thật (vòng 111)" —
+  luật đăng ký / xoay token / mất mật khẩu (reset tay: xóa entry
+  `auth_passwords` của id trong state file) / client chỉ giữ mật khẩu
+  trong bộ nhớ; sửa 3 chỗ còn ghi xoay token như V109.
+- `tools/godot/run_regression.sh`: thêm `g4_r111_server_login_test`
+  vào list — **và phát hiện 2 test vòng trước chưa từng được thêm vào
+  list: `g4_r108_server_chat_rate_test` + `g4_r109_server_auth_test`
+  (log V110 118 suite không có dòng nào của chúng)** — thêm cả 2 vào
+  list trong cùng vòng này.
+- Hạn chế còn lại (ghi rõ, chưa làm): hash chưa có salt ngẫu nhiên
+  riêng / chưa hết hạn / chưa khóa sau n lần sai; mật khẩu gửi
+  plaintext qua `ws://` (chỉ an toàn sau reverse proxy TLS `wss://`
+  — chưa có VPS); không có tự khôi phục mật khẩu (chỉ reset tay qua
+  state file).
+
+### 132.2 Test mới + hồi quy
+
+- Test mới `g4_r111_server_login_test.gd`: **78/78 PASS** lần 2 (lần 1
+  75/77 — 2 FAIL do TEST sai luật, không phải server sai: sau khi xoay
+  token, c3 vẫn giữ id online nên c1 hello bằng token mới đúng ra phải
+  nhận `da-online`; đã sửa test: ngắt c3 trước rồi c1 mới vào bằng
+  token mới — xem phase 5 bước 4–8). Cổng 18768, state
+  `/tmp/pxb_r111_state.json`: id mới không password → auth-sai, id mới
+  password 3 ký tự → auth-sai; id offline hello không token không
+  password → auth-sai + token cũ vẫn vào được; password sai cũng không
+  xoay token; password đúng → xoay token mới, token cũ chết ngay; token
+  mới vào được; id online + token đúng → da-online; di trú: id cũ
+  không password → auth-sai, kèm password hợp lệ → đặt mật khẩu + cấp
+  token, token cũ chết, password sai → auth-sai, password đúng → xoay
+  token; state file không chứa plaintext mật khẩu + lưu đúng hash;
+  entry `auth_passwords` bẩn bị bỏ khi nạp; password persist qua 2 lần
+  restart (mật khẩu vẫn xoay token được sau restart lần 2).
+- Hồi quy đầy đủ lần 2: **121/121 suite OK, 0 FAIL** (lần sạch thứ 30;
+  5.168 check đếm được từ log + 3 suite chẩn đoán không đếm check +
+  probe) (log `hidden_files/regression-2026-11-29-1945-v111.log`).
+  Lượt 1 phát hiện V111 làm vỡ 6 test cũ (đều do hello id mới không
+  kèm password → `auth-sai`): `g4_online_trade_test`,
+  `g4_online_trade_apply_test`, `g4_r74_phone_online_ui_test`,
+  `g4_r75_phone_amount_input_test` (exit 1, phase 0 timeout),
+  `g4_r76_ledger_authoritative_test`, `g4_r77_server_shop_buy_test`
+  (exit 124, timeout 120s) — đã dừng lượt 1 để sửa rồi chạy lại.
+  Sửa test theo V111 (không sửa server): thêm `"password":
+  "mat-khau-test"` vào 89 điểm gọi `connect_ws(url, id, tên)` trong
+  25 file test + hello thô trong `g4_online_server_test`,
+  `g4_online_server_probe` (thêm cờ `--password`, mặc định
+  `"probe-mat-khau"`), `g4_r108` (cả hello nối lại sau khi A rời),
+  `g4_r109` (đăng ký A/B/C + xoay token ở phase 5 giờ cần password
+  đúng), `g4_r110` (hello kèm `"r110-mat-khau"`). 2 lỗi do script sửa
+  hàng loạt: regex khớp cả `disconnect_ws(` (10 chỗ) và `connect_ws()`
+  không tham số (2 chỗ) — đã sửa tay về đúng. Kiểm lại từng test đã
+  sửa: r109 **64/64**, r108 **37/37**, trade **75/75**, trade_apply
+  **76/76**, r74 **44/44**, r75 **45/45**, r76 **125/125**, r77
+  **99/99**, server_test **37/37**, probe **PROBE OK** (echo chat).
+  Cũng trong lượt này: `g4_r108` + `g4_r109` hóa ra chưa từng nằm
+  trong list hồi quy (log V110 không có dòng nào của chúng) — đã thêm
+  cả 2 + r111 vào `run_regression.sh`.
+- `--check-only` 4 file (server/pxb_server.gd, scripts/pxb_online.gd,
+  main.gd, tests/g4_r111_server_login_test.gd) exit 0; scene Main 120
+  frame exit 0, không ERROR/warning.
+
+### 132.3 Export — pck mới `c7f72b0a`
+
+- Export web exit 0: pck 28.265.312 byte, SHA `c7f72b0a` (V110
+  `40c32f49`, +20.332 byte), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 6 file (cổng 8212).
+- Không browser-verify (thay đổi server-side + logic login — tiền lệ
+  V100–V103; UI ô mật khẩu chỉ hiện trong tab điện thoại khi chưa nối,
+  đã qua scene 120 frame headless).
+
+### 132.4 Push main V111 — XONG (vòng 112 đẩy lại, 30/11 ~08:00)
+
+- Push — XONG: vòng 111 bị chặn 6 lần do service restart; vòng 112
+  kiểm head vẫn `d2639f0aa764cfc538af2af7f400e26441feaebd` (không commit
+  trùng) rồi đẩy lại snapshot code 37 file từ manifest đã lưu
+  (`hidden_files/pxb_v111_code_paths.txt`) — thành công ngay lần 1,
+  commit **`15cb228b662fce45321b3266fc7bfcaae4c298c5`** (đã verify bằng
+  `list_commits`, sync record đã ghi — 495 entries). Docs đính chính
+  §132.4 thành "XONG" + SHA thật rồi đẩy lần 2 trong cùng vòng (xem
+  sync record).
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên deploy
+  tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111 `c7f72b0a`
+  CHƯA deploy (chờ phê duyệt như V110).
+
+### 132.5 Việc tiếp theo — Vòng 112
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (V110/V111).
+2. G4 online thật: còn lại VPS/TLS cho `wss://` (server chỉ nghe
+   `ws://` thuần) + salt ngẫu nhiên riêng cho hash mật khẩu.
+3. Polish G4 §1.4: không còn mục nào; 2 lưu ý live check V108 (tap
+   nhiều ô chậm, đổi map giữa đường đi) vẫn chưa làm.
