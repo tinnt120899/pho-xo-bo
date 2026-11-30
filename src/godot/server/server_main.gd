@@ -5,6 +5,10 @@ extends SceneTree
 ## khi bị kill hoặc hết --quit-after N (cờ của engine, để test).
 ## --state-file <duong-dan> (tuy chon, vong 82): file JSON luu
 ## ngay + ledger + holds; mac dinh user://pxb_server_state.json.
+## --tls-cert <crt> --tls-key <key> (tuy chon, vong 116): bat TLS,
+## server nghe wss:// thay cho ws:// — can cho client web tren
+## Pages (trinh duyet chan ws:// tu trang https). Chung chi that
+## lay tu Let's Encrypt tren VPS; tu ky chi de test local.
 ## Log 1 dòng khi có người vào/ra/chat để quan sát bằng mắt thường.
 
 var _server: PxbServer = null
@@ -13,6 +17,8 @@ var _server: PxbServer = null
 func _init() -> void:
 	var port := PxbServer.DEFAULT_PORT
 	var state_file := ""
+	var tls_cert := ""
+	var tls_key := ""
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var i := 0
 	while i < args.size():
@@ -21,6 +27,12 @@ func _init() -> void:
 			i += 2
 		elif args[i] == "--state-file" and i + 1 < args.size():
 			state_file = args[i + 1]
+			i += 2
+		elif args[i] == "--tls-cert" and i + 1 < args.size():
+			tls_cert = args[i + 1]
+			i += 2
+		elif args[i] == "--tls-key" and i + 1 < args.size():
+			tls_key = args[i + 1]
 			i += 2
 		else:
 			i += 1
@@ -33,12 +45,13 @@ func _init() -> void:
 	_server.peer_joined.connect(_on_peer_joined)
 	_server.peer_left.connect(_on_peer_left)
 	_server.chat_received.connect(_on_chat_received)
-	var res: Dictionary = _server.start_server(port)
+	var res: Dictionary = _server.start_server(port, tls_cert, tls_key)
 	if not bool(res.get("ok", false)):
 		printerr("PXB SERVER: khong khoi dong duoc: ", res)
 		quit(1)
 		return
-	print("PXB SERVER: listening ws://0.0.0.0:%d protocol=%d state=%s" % [port, PxbServer.PROTOCOL_VERSION, _server.state_file()])
+	var scheme := "wss" if bool(res.get("tls", false)) else "ws"
+	print("PXB SERVER: listening %s://0.0.0.0:%d protocol=%d state=%s" % [scheme, port, PxbServer.PROTOCOL_VERSION, _server.state_file()])
 
 
 func _on_peer_joined(peer_id: int, player_id: String) -> void:

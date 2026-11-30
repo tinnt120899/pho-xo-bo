@@ -483,6 +483,10 @@ signal auction_cancelled(auction_id: String, reason: String)
 var peer: WebSocketMultiplayerPeer = null
 var port: int = 0
 var running: bool = false
+# Vong 116: server co dang nghe wss:// (TLS) khong — bat khi
+# start_server nhan du cert + key; client web tren Pages bat buoc
+# wss://, khong noi duoc ws:// (mixed content).
+var tls_enabled: bool = false
 ## peer_id (int) -> {peer_id, player_id, name, joined_at_ms}.
 var players: Dictionary = {}
 ## Vong 109: so dang ky auth — player_id -> auth_token (32 ky tu
@@ -1341,20 +1345,39 @@ func _check_client_day(msg: Dictionary) -> Dictionary:
 	return {"ok": true, "reason": "", "server_day": server_day()}
 
 
-# Mở cổng WebSocket và bắt đầu nhận client. Trả {ok:true, port}
+# Mở cổng WebSocket và bắt đầu nhận client. Trả {ok:true, port, tls}
 # hoặc {ok:false, reason[, error]}. Gọi 2 lần khi đang chạy thì
 # trả {ok:false, reason:"server-dang-chay"}.
-func start_server(p_port: int = DEFAULT_PORT) -> Dictionary:
+# Vong 116: truyen ca tls_cert_path + tls_key_path thi server nghe
+# wss:// (TLSOptions.server); chi truyen 1 trong 2 thi loi
+# "tls-thieu-file"; file khong doc duoc thi "tls-cert-loi". Khong
+# truyen thi giu ws:// nhu cu. Chung chi that lay tu Let's Encrypt
+# tren VPS; chung chi tu ky chi de test local (client phai dung
+# TLSOptions.client_unsafe()).
+func start_server(p_port: int = DEFAULT_PORT, tls_cert_path: String = "", tls_key_path: String = "") -> Dictionary:
 	if running:
 		return {"ok": false, "reason": "server-dang-chay"}
 	if p_port < 1 or p_port > 65535:
 		return {"ok": false, "reason": "cong-khong-hop-le"}
+	var use_tls := not tls_cert_path.is_empty() or not tls_key_path.is_empty()
+	if use_tls and (tls_cert_path.is_empty() or tls_key_path.is_empty()):
+		return {"ok": false, "reason": "tls-thieu-file"}
+	var tls_opts: TLSOptions = null
+	if use_tls:
+		var cert := X509Certificate.new()
+		var key := CryptoKey.new()
+		if cert.load(tls_cert_path) != OK or key.load(tls_key_path) != OK:
+			return {"ok": false, "reason": "tls-cert-loi"}
+		tls_opts = TLSOptions.server(key, cert)
+		if tls_opts == null:
+			return {"ok": false, "reason": "tls-cert-loi"}
 	var ws := WebSocketMultiplayerPeer.new()
-	var err: Error = ws.create_server(p_port)
+	var err: Error = ws.create_server(p_port, "*", tls_opts)
 	if err != OK:
 		return {"ok": false, "reason": "khong-mo-duoc-cong", "error": err}
 	peer = ws
 	port = p_port
+	tls_enabled = use_tls
 	players = {}
 	chat_log = []
 	dropped_packets = 0
@@ -1382,7 +1405,7 @@ func start_server(p_port: int = DEFAULT_PORT) -> Dictionary:
 	peer.peer_connected.connect(_on_peer_connected)
 	peer.peer_disconnected.connect(_on_peer_disconnected)
 	running = true
-	return {"ok": true, "port": p_port}
+	return {"ok": true, "port": p_port, "tls": tls_enabled}
 
 
 # Dừng server: đóng cổng, xóa presence. Client đang nối sẽ thấy
@@ -1395,6 +1418,7 @@ func stop_server() -> void:
 	if peer != null:
 		peer.close()
 		peer = null
+	tls_enabled = false
 	players.clear()
 	chat_log.clear()
 	trades.clear()

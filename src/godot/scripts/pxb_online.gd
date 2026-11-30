@@ -942,8 +942,13 @@ func clear_ws_auth_password() -> void:
 # (kết nối bất đồng bộ — hello gửi khi CONNECTED, xem poll_ws),
 # {ok:false, reason} khi đã nối rồi / URL sai / tạo socket lỗi.
 # Không chặn: gọi xong trả ngay, Main báo "Đang nối…".
+# Vong 116: tls_unsafe=true chi dung cho chung chi tu ky khi test
+# local (TLSOptions.client_unsafe() bo qua xac minh chung chi —
+# KHONG dung tren ban that). Mac dinh false: wss:// xac minh bang
+# CA he thong (chung chi Let's Encrypt that). ws:// khong dung TLS.
 func connect_ws(url: String = "", player_id: String = "",
-		display_name: String = "", password: String = "") -> Dictionary:
+		display_name: String = "", password: String = "",
+		tls_unsafe: bool = false) -> Dictionary:
 	if ws_peer != null and ws_connected:
 		return {"ok": false, "reason": "ws-da-ket-noi"}
 	if ws_peer != null:
@@ -974,7 +979,12 @@ func connect_ws(url: String = "", player_id: String = "",
 	_ws_hello_sent = false
 	_ws_was_connecting = true
 	var peer := WebSocketMultiplayerPeer.new()
-	var err: Error = peer.create_client(ws_url)
+	var err: Error
+	if ws_url.begins_with("wss://"):
+		var tls_opts: TLSOptions = TLSOptions.client_unsafe() if tls_unsafe else TLSOptions.client()
+		err = peer.create_client(ws_url, tls_opts)
+	else:
+		err = peer.create_client(ws_url)
 	if err != OK:
 		ws_last_error = "ws-khong-tao-duoc"
 		_ws_was_connecting = false

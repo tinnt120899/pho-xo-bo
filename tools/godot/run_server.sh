@@ -4,8 +4,13 @@
 # dedicated server là đường chính, thay server .NET 8) thành lệnh chạy được.
 #
 #   bash tools/godot/run_server.sh [--port 8765] [--data-dir DIR] [--state-file FILE]
+#                                  [--tls-cert CRT --tls-key KEY]
 #                                  [--daemon | --stop | --status | --restart] [--max-restarts N]
 #
+# Vong 116: --tls-cert + --tls-key (phai co ca 2 hoac khong co) bat
+# wss:// tren server — can cho client web tren Pages (trinh duyet
+# chan ws:// tu trang https). Chung chi that lay tu Let's Encrypt
+# tren VPS; chung chi tu ky chi de test local.
 # Mặc định: foreground (dev), cổng 8765, data dir ~/.local/share/pho-xo-bo-server
 #   - state file:  $DATA_DIR/pxb_server_state.json (ngày + ledger + holds + token, vòng 82/109)
 #   - log file:    $DATA_DIR/server.log
@@ -22,14 +27,18 @@ GODOT="$ROOT/tools/godot/Godot_v4.7.2-stable_linux.x86_64"
 PORT=8765
 DATA_DIR="${HOME:-/tmp}/.local/share/pho-xo-bo-server"
 STATE_FILE=""
+TLS_CERT=""
+TLS_KEY=""
 MODE="foreground"
 MAX_RESTARTS=5
 
 usage() {
-  echo "Dung: $0 [--port N] [--data-dir DIR] [--state-file FILE] [--daemon|--stop|--status|--restart] [--max-restarts N]"
+  echo "Dung: $0 [--port N] [--data-dir DIR] [--state-file FILE] [--tls-cert CRT --tls-key KEY] [--daemon|--stop|--status|--restart] [--max-restarts N]"
   echo "  --port N         cong WebSocket (mac dinh 8765, 1..65535)"
   echo "  --data-dir DIR   thu muc state/log/pid (mac dinh ~/.local/share/pho-xo-bo-server)"
   echo "  --state-file F   file state JSON (mac dinh \$DATA_DIR/pxb_server_state.json)"
+  echo "  --tls-cert CRT   chung chi TLS (PEM) — phai kem --tls-key de bat wss://"
+  echo "  --tls-key KEY    khoa rieng TLS (PEM, khong mat khau) — phai kem --tls-cert"
   echo "  --daemon         chay nen (ghi pid + log, tu khoi dong lai khi crash)"
   echo "  --stop           dung daemon dang chay (cung --port/--data-dir)"
   echo "  --status         kiem tra daemon co dang chay khong (exit 0 = dang chay)"
@@ -51,7 +60,9 @@ pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 child_pid_file() { echo "$DATA_DIR/server.child.pid"; }
 
 server_cmd() {
-  echo "\"$GODOT\" --headless --path \"$ROOT/src/godot\" -s res://server/server_main.gd -- --port $PORT --state-file \"$STATE_FILE\""
+  local tls_args=""
+  [ -n "$TLS_CERT" ] && tls_args="--tls-cert \"$TLS_CERT\" --tls-key \"$TLS_KEY\""
+  echo "\"$GODOT\" --headless --path \"$ROOT/src/godot\" -s res://server/server_main.gd -- --port $PORT --state-file \"$STATE_FILE\" $tls_args"
 }
 
 do_status() {
@@ -100,6 +111,7 @@ daemon_loop() {
   while true; do
     "$GODOT" --headless --path "$ROOT/src/godot" \
       -s res://server/server_main.gd -- --port "$PORT" --state-file "$STATE_FILE" \
+      "${TLS_ARGS[@]}" \
       >> "$DATA_DIR/server.log" 2>&1 &
     child=$!
     echo "$child" > "$(child_pid_file)"
@@ -124,6 +136,8 @@ while [ $# -gt 0 ]; do
     --port) PORT="$2"; shift 2 ;;
     --data-dir) DATA_DIR="$2"; shift 2 ;;
     --state-file) STATE_FILE="$2"; shift 2 ;;
+    --tls-cert) TLS_CERT="$2"; shift 2 ;;
+    --tls-key) TLS_KEY="$2"; shift 2 ;;
     --daemon) MODE="daemon"; shift ;;
     --stop) MODE="stop"; shift ;;
     --status) MODE="status"; shift ;;
@@ -144,6 +158,22 @@ fi
 case "$MAX_RESTARTS" in
   ''|*[!0-9]*) echo "max-restarts phai la so: $MAX_RESTARTS" >&2; exit 2 ;;
 esac
+# Vong 116: TLS phai co ca cert + key, thieu 1 thi dung ngay (server
+# cung kiem tra lai va bao "tls-thieu-file", nhung launcher dung som
+# de khoi khoi dong daemon vo ich).
+if { [ -n "$TLS_CERT" ] && [ -z "$TLS_KEY" ]; } || { [ -z "$TLS_CERT" ] && [ -n "$TLS_KEY" ]; }; then
+  echo "TLS can ca --tls-cert va --tls-key (chi co 1)" >&2; exit 2
+fi
+if [ -n "$TLS_CERT" ]; then
+  [ -f "$TLS_CERT" ] || { echo "Khong tim thay chung chi TLS: $TLS_CERT" >&2; exit 2; }
+  [ -f "$TLS_KEY" ] || { echo "Khong tim thay khoa TLS: $TLS_KEY" >&2; exit 2; }
+fi
+# Vong 116: mang doi so TLS (chi co khi ca cert + key deu co) —
+# dung array de duong dan co khoang trang van dung (khong dung
+# ${VAR:+...} vi dau nhay trong expansion thanh ky tu that).
+# Dat SAU vong parse tham so moi co gia tri TLS_CERT/TLS_KEY.
+TLS_ARGS=()
+if [ -n "$TLS_CERT" ]; then TLS_ARGS=(--tls-cert "$TLS_CERT" --tls-key "$TLS_KEY"); fi
 
 [ -x "$GODOT" ] || { echo "Khong tim thay binary Godot: $GODOT" >&2; exit 2; }
 [ -f "$ROOT/src/godot/server/server_main.gd" ] || { echo "Khong tim thay server_main.gd" >&2; exit 2; }
@@ -194,4 +224,5 @@ fi
 # Foreground (dev): chay thang, Ctrl-C dung.
 echo "PXB SERVER: chay foreground (cong $PORT, state $STATE_FILE)"
 exec "$GODOT" --headless --path "$ROOT/src/godot" \
-  -s res://server/server_main.gd -- --port "$PORT" --state-file "$STATE_FILE"
+  -s res://server/server_main.gd -- --port "$PORT" --state-file "$STATE_FILE" \
+  "${TLS_ARGS[@]}"
