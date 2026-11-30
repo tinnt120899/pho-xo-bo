@@ -15058,3 +15058,89 @@ cancel: người gửi không nhận được `trade_declined` /
    `ws://` thuần).
 3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
    (Chromium trên VM không ra được github.io — xem §135.1).
+
+## 137. Vòng 116 — TLS (wss://) cho server Godot (30/11 ~12:45–13:45)
+
+### 137.1 Việc làm — server tự nghe wss://, không cần reverse proxy riêng
+
+- `PxbServer.start_server(port, tls_cert="", tls_key="")`
+  (`server/pxb_server.gd`): truyền đủ cert + key thì nghe `wss://`
+  (`TLSOptions.server(key, cert)` + `create_server(port, "*", tls)`),
+  trả `{ok, port, tls:true}` + cờ `tls_enabled`; chỉ truyền 1 trong
+  2 thì lỗi `tls-thieu-file`; file không đọc được thì `tls-cert-loi`.
+  Không truyền TLS thì vẫn `ws://` như cũ. **Lỗi tìm được khi làm:**
+  thứ tự đối số `TLSOptions.server()` là (key, cert), không phải
+  (cert, key) — `--check-only` báo parse error, sửa là xong.
+- `server_main.gd`: cờ `--tls-cert/--tls-key`, log `listening
+  wss://...` khi TLS bật (giữ `ws://` khi không).
+- `PxbOnline.connect_ws(..., tls_unsafe=false)`
+  (`scripts/pxb_online.gd`): URL `wss://` thì dùng
+  `TLSOptions.client()` mặc định (xác minh bằng CA hệ thống —
+  chứng chỉ Let's Encrypt thật); `tls_unsafe=true` chỉ cho test
+  local với chứng chỉ tự ký (`client_unsafe()` bỏ qua xác minh),
+  KHÔNG dùng trên bản thật. `ws://` giữ nguyên không TLS.
+- Launcher `run_server.sh`: cờ `--tls-cert/--tls-key` (cả 2 hoặc
+  không có), chặn ngay khi chỉ có 1, kiểm tra file tồn tại, truyền
+  qua array `TLS_ARGS` cho cả daemon lẫn foreground. **Bài học
+  launcher:** `${VAR:+...}` với dấu nháy trong expansion thành ký
+  tự thật trong đối số — dùng array; và phải gán array SAU vòng
+  parse tham số (lần đầu đặt trước parse nên luôn rỗng, đã dời).
+- Test mới `tests/g4_r116_server_tls_test.gd`: **35/35 PASS** —
+  openssl tạo chứng chỉ tự ký CN=localhost vào `/tmp/pxb_r116_tls`
+  (chỉ để test, không commit); server TLS mở cổng 18769; A+B nối
+  `wss://` tls_unsafe, chat relay đúng (B nhận đủ player_id/tên,
+  A nhận echo, log B +1); C `ws://` thường không nối được cổng
+  `wss://`; E `wss://` mặc định (xác minh CA) từ chối chứng chỉ
+  tự ký; server thường cổng 18770 vẫn `ws://` (D nối được, đếm 1
+  người); `stop_server` tắt `tls_enabled`, A/B mất nối, D vẫn nối.
+  Log có 2 dòng ERROR handshake của mbedtls — là tiếng ồn mong đợi
+  từ C/E bị từ chối, không phải lỗi test.
+- Launcher verify thật: chỉ `--tls-cert` thì dừng ngay với thông
+  báo; daemon với cert+key → log `listening wss://0.0.0.0:18771
+  protocol=1`, cổng nghe, `--stop` tắt sạch.
+- `src/godot/server/README.md`: thêm mục TLS/wss:// (cách chạy,
+  Let's Encrypt + `--restart` sau gia hạn, `tls_unsafe` chỉ test);
+  sửa đoạn "Client nối tới server" — trước ghi server chỉ nghe
+  `ws://` thuần, nay đã lỗi thời.
+
+### 137.2 Hồi quy đầy đủ
+
+- `bash tools/godot/run_regression.sh` từ gốc repo (đã thêm
+  `g4_r116_server_tls_test` vào list): **125/125 suite OK, 0 FAIL**
+  (lần sạch thứ 35; 5.297 check đếm được từ log — V115 5.262 + 35
+  test TLS mới). Log: `hidden_files/regression-2026-11-30-1245-v116.log`.
+
+### 137.3 Export — pck mới `03fb8bcd`
+
+- `--check-only` 4 file đổi/mới đều exit 0; scene Main 120 frame
+  exit 0, không ERROR/warning.
+- Export web exit 0: pck **28.297.560 byte, SHA `03fb8bcd`**
+  (V114 `9e2b8e90` — đổi vì `pxb_online.gd`), wasm không đổi
+  `fc74679e`, `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 5 file
+  kiểm (index, js, wasm, pck, png) cổng 8222 trước khi tắt server.
+- Live check (curl): `tinnt120899.github.io/pho-xo-bo/` 200,
+  `versions.json` vẫn pin pck `60930b17` — V108 vẫn live.
+
+### 137.4 Push main V116 — XONG
+
+- Push — XONG: code+test commit
+  `11eecbb3a818c1e5f76372ff3df545ab5788dc5e` (7 file, thành công
+  ngay lần 1; đã verify bằng `list_commits`, sync record đã ghi
+  — 506 entries); docs đính chính §137.4 thành "XONG" + SHA thật
+  rồi đẩy lần 2 trong cùng vòng (xem sync record).
+- Deploy: V108 ĐÃ LIVE 19:17 29/11; pck V110 `40c32f49` là ứng viên
+  deploy tiếp theo — chờ chủ nói 'đẩy tiếp' cho bản mới. Pck V111
+  `c7f72b0a` + V112 `86955b34` + V113 `e377a613` + V114 `9e2b8e90`
+  + V116 `03fb8bcd` CHƯA deploy (chờ phê duyệt như V110; V115
+  không đổi pck nên không có ứng viên mới).
+
+### 137.5 Việc tiếp theo — Vòng 117
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới
+   (V110/V111/V112/V113/V114/V116 — pck ứng viên mới nhất
+   `03fb8bcd`).
+2. G4 online thật: còn lại VPS + chứng chỉ Let's Encrypt thật cho
+   `wss://` (code phía server đã xong vòng này; cần chủ chốt
+   VPS/tên miền).
+3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
+   (Chromium trên VM không ra được github.io — xem §135.1).

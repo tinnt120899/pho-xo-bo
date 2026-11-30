@@ -67,12 +67,38 @@ WebSocket (trình duyệt không mở được UDP thô).
   (ô mật khẩu hiện khi chưa nối chat); `auth-sai` thì client tự xóa token +
   mật khẩu trong bộ nhớ, người chơi nhập lại mật khẩu rồi nối lại.
 
+## TLS / wss:// (vòng 116)
+
+- Server nghe `wss://` khi chạy kèm chứng chỉ + khóa riêng (PEM):
+  `bash tools/godot/run_server.sh --port 8765 --tls-cert /etc/letsencrypt/live/<ten-mien>/fullchain.pem --tls-key /etc/letsencrypt/live/<ten-mien>/privkey.pem --daemon`
+  (chạy tay: thêm `--tls-cert <crt> --tls-key <key>` sau `--` của
+  `server_main.gd`). Chỉ truyền 1 trong 2 thì launcher dừng ngay,
+  server cũng từ chối với `tls-thieu-file`; file không đọc được thì
+  `tls-cert-loi`. Không truyền TLS thì vẫn nghe `ws://` như cũ.
+- Chứng chỉ thật lấy từ Let's Encrypt trên VPS (certbot, gia hạn
+  90 ngày) — server đọc file lúc khởi động nên sau mỗi lần gia hạn
+  phải `--restart` để nạp chứng chỉ mới. Chứng chỉ tự ký CHỈ để test
+  local, không dùng trên bản thật.
+- Client web trên Pages bắt buộc nối `wss://` (trình duyệt chặn
+  `ws://` từ trang https — mixed content). Client Godot nối
+  `wss://` thì mặc định xác minh bằng CA hệ thống
+  (`TLSOptions.client()`); chỉ khi test local với chứng chỉ tự ký
+  mới dùng `connect_ws(url, id, ten, mat_khau, true)` — tham số
+  `tls_unsafe=true` bỏ qua xác minh chứng chỉ, KHÔNG dùng trên bản
+  thật. Mật khẩu login vẫn gửi qua kênh đã mã hóa TLS.
+- Test `tests/g4_r116_server_tls_test.gd` (35/35): chứng chỉ tự ký
+  tạo bằng openssl vào `/tmp`, server TLS + client wss:// chat
+  relay đúng, client ws:// thường và client wss:// xác minh CA đều
+  không nối được cổng wss://, server thường vẫn nghe ws://.
+
 ## Client nối tới server
 
 Client Godot (`scripts/pxb_online.gd`) nối qua `PxbOnline.connect_ws(url)`.
-Bản web export chạy trên GitHub Pages nối tới server qua `wss://` — cần
-reverse proxy TLS trước server (server chỉ nghe `ws://` thuần, không TLS).
-Chưa có VPS cố định: chạy thử local bằng `ws://127.0.0.1:8765` hoặc LAN.
+Bản web export chạy trên GitHub Pages nối tới server qua `wss://` (xem
+mục TLS ở trên — server nay tự nghe `wss://` khi có chứng chỉ, không cần
+reverse proxy riêng). Chưa có VPS cố định: chạy thử local bằng
+`ws://127.0.0.1:8765` hoặc LAN, hoặc `wss://` với chứng chỉ tự ký +
+`tls_unsafe=true` chỉ để test.
 
 ## Sao lưu + khôi phục
 
