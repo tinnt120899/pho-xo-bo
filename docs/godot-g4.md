@@ -15201,3 +15201,109 @@ cancel: người gửi không nhận được `trade_declined` /
    `wss://` (cần chủ chốt VPS/tên miền).
 3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
    (Chromium trên VM không ra được github.io — xem §135.1).
+
+## 139. Vòng 118 — Nhãn hết chạm mép phải màn hình (30/11 ~14:45–15:30)
+
+### 139.1 Việc làm — sửa nit duy nhất còn lại của V117
+
+- Nit V117 (§138.1): nhãn "Góc phế liệu chợ" chạm mép phải màn
+  hình trên ảnh thật Map002. Đo lại bằng pixel trên ảnh V117:
+  mep phải nhãn ở x≈702–704, tức chỉ cách mép màn hình 16px —
+  đúng bằng lề kep nhãn bấy lâu (`label_screen_rect()` +
+  resolver kep x trong [16, 704]).
+- Gốc: nhãn hotspot ở ô (10,2) sát mép phải map — tâm neo tự
+  nhiên đặt mep phải nhãn ra ngoài màn hình nên kep đẩy về 704.
+- Sửa (bất đối xứng, có lý do riêng từng bên — xem 139.2):
+  `Marker.LABEL_EDGE_MARGIN_RIGHT := 28.0` (phải 16 → 28),
+  `Marker.LABEL_EDGE_MARGIN_LEFT := 16.0` (trái giữ nguyên);
+  dùng chung ở `marker.gd` `label_screen_rect()` + 3 chỗ kep x
+  trong `main.gd` (`_resolve_label_overlaps` dịch ngang / kep
+  cuối, `_nudge_clear_of_signs`).
+- Test mới `tests/g4_r118_label_edge_test.gd`: **11/11 PASS** —
+  2 hằng đúng giá trị; "Góc phế liệu chợ" Map002 hiện, mep phải
+  ≤ 692, vẫn sát mép phải (≥ 660, không biến mất/trôi trái);
+  mọi nhãn hotspot/craft/door trong [16, 692] + không chồng nhau
+  trên Map001/002/003. Nhãn NPC không xet (nhãn thế giới cố định
+  trên đầu NPC, chỉ hiện khi người chơi ở gần nên không ra mép).
+
+### 139.2 Hồi quy bắt được lỗi của bản sửa đầu — đã sửa đúng
+
+- Bản sửa đầu (đối xứng 28px cả 2 bên) làm hồi quy rớt
+  **1/125: `g4_r65_label_signs_test`** — "Góc Chế Tạo" đè biển
+  "GIA VỊ" 3,5x15px ở camera (9,2), cả Sáng lẫn Tối.
+- Cơ chế: nhãn "Góc Chế Tạo" Map002 (có `CRAFT_LABEL_SHIFT_MAP2`
+  48px sang trái) ở camera (9,2) bị kep-trái ở 16px thì mep phải
+  dừng ở ~239, cách biển GIA VỊ (bắt đầu ~247,5) ~8px; lề trái
+  28px đẩy nhãn sang phải 12px → mep phải ~251, đè biển 3,5px.
+  Kep cuối của resolver chạy SAU bước tránh biển nên đẩy nhãn
+  vào biển mà không kiểm lại.
+- Sửa lại: chỉ tăng lề PHẢI (28), giữ lề TRÁI 16 — nit V117 chỉ
+  nói về mép phải, còn mép trái 16px đã được r65 khóa bằng bằng
+  chứng thật. Test r118 đổi theo (trái ≥ 16, phải ≤ 692) và vẫn
+  bắt được lỗi cũ: chạy với hằng 16px thì rớt 5/11 (trong đó
+  "Góc phế liệu chợ" rect [P:(416, 957), S:(288, 38)] mep phải
+  đúng 704 như ảnh V117; "Hẻm trọ buổi tối" Map001 và "Cửa đi
+  Bến Xe Miền Đông" Map003 cũng vi phạm lề mới).
+- Hồi quy đầy đủ sau sửa lại: `bash tools/godot/run_regression.sh`
+  **126/126 suite OK, 0 FAIL** (5.308/5.308 check đếm được —
+  V117 5.297 + 11 test mới; r65 về 78/78). Log:
+  `hidden_files/regression-2026-11-30-1445-v118.log`.
+
+### 139.3 Export + browser-verify — pck mới `8258eb64`
+
+- `--check-only` main.gd + marker.gd + test mới đều exit 0;
+  scene Main `--headless --quit-after 120` exit 0, không ERROR.
+- Export web exit 0: pck **28.300.916 byte, SHA `8258eb64`**
+  (V116 `03fb8bcd`), wasm không đổi `fc74679e`,
+  `GODOT_THREADS_ENABLED = false`; HTTP 200 đủ 5 file
+  (index, js, wasm, pck, png) cổng 8224 trước khi tắt server.
+- Lỗi export lần đầu (ghi để không tái phạm): chạy từ gốc repo
+  với `--path src/godot` + đường dẫn đích `src/godot-build/...`
+  thì Godot hiểu đích theo thư mục project (`src/godot/src/...`)
+  nên báo "Target folder does not exist". Đúng: `cd src/godot`
+  rồi `--export-release Web ../godot-build/index.html` như các
+  vòng trước.
+- Môi trường: Playwright trên VM này bị mất sau lần thay VM
+  (import lỗi `No module named 'playwright'` dù thư mục
+  site-packages còn) — cài lại bằng
+  `pip install --break-system-packages playwright` (1.65.2)
+  rồi chạy được.
+- **Browser-verify thật (Chromium 1255 + swiftshader, 720×1280,
+  script `hidden_files/pxb-browser-verify-v118.py`): 7/7 bước
+  PASS** — engine-start, bấm Bắt đầu, spawn (4,5) Map001, tap
+  cửa (5,4) → Map002 sau 1,3s, **0 console error, 0 pageerror**.
+  Ảnh `hidden_files/pxb-browser-verify-v118/01-v118-map002.png`
+  + đo pixel: nhãn "Góc phế liệu chợ" mep phải nay ở **x≈690**
+  (V117: 702–704) — cách mép phải ~30px, nhìn rõ khe hở; các
+  nhãn khác không đổi ("Góc Chế Tạo" vẫn gọn bên trái, biển
+  "GIA VỊ" đọc đủ chữ). Nit V117 đã hết.
+- Còn lại (có sẵn, không phải hồi quy): biển sạp "HOA QUẢ" ở
+  mép phải map vẫn bị cắt một nửa ("HOA") — đó là biển vẽ bằng
+  NadiaScene, không phải nhãn; chưa sửa vòng này. Nhãn debug
+  "Ô (5,4) • chạm..." vẫn hiện mặc định theo quyết Vòng 12
+  (công cụ chẩn đoán cho checker, F9 ẩn/hiện).
+
+### 139.4 Push main V118 — XONG
+
+- Push — XONG: code commit
+  `2a0c97d3af3d1f867160ba100e76e76a6e19b00a` (5 file: `src/godot/main.gd`,
+  `src/godot/scripts/marker.gd`,
+  `src/godot/tests/g4_r118_label_edge_test.gd` +
+  `.gd.uid`, `tools/godot/run_regression.sh`,
+  `docs/godot-g4.md` §139). Đã verify bằng `list_commits`,
+  sync record đã ghi.
+- Live check (curl): index 200, `versions.json` vẫn pin pck
+  `60930b17` — **V108 vẫn live**; V110–V116 + V118 vẫn chờ chủ
+  nói 'đẩy tiếp'.
+
+### 139.5 Việc tiếp theo — Vòng 119
+
+1. Deploy: chờ chủ nói 'đẩy tiếp' cho bản mới (ứng viên mới nhất
+   pck `8258eb64` — **đã browser-verify vòng này**, đủ điều kiện
+   đẩy khi chủ duyệt).
+2. G4 online thật: còn lại VPS + chứng chỉ Let's Encrypt thật cho
+   `wss://` (cần chủ chốt VPS/tên miền).
+3. Browser-verify bản live bằng trình duyệt thật trên máy chủ
+   (Chromium trên VM không ra được github.io — xem §135.1).
+4. Biển sạp "HOA QUẢ" mép phải Map002 bị cắt nửa — sửa khi làm
+   vòng polish biển sạp (ngoài phạm vi nhãn vòng này).
