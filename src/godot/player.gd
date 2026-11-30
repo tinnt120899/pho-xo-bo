@@ -2,7 +2,8 @@ class_name Player
 extends Node2D
 ## Player.gd — Nhan vat G1: di chuyen theo o tile (kieu MV) tren ban iso.
 ## WASD / mui ten: 1 o (len = -y, xuong = +y, trai = -x, phai = +x).
-## Cham vao 1 o: tu buoc toi do (tham lam, tranh vat chan).
+## Cham vao 1 o: tu buoc toi do (BFS tranh vat chan + tranh cua
+## chuyen map tru khi dich chinh la cua; buoc tap nhanh 0.08s/o).
 ## Ve bang CharacterSprite (chibi Viet: mat, toc, tay, chan, bong do,
 ## animation di) thay cho hinh chu nhat placeholder.
 ## Giu phim de di lien tuc: 1 o / 0.15s (~6.7 o/s, qua map 12 o ~1.8s).
@@ -10,6 +11,10 @@ extends Node2D
 signal moved_to(tile: Vector2i)
 
 const MOVE_TIME := 0.15  # giay / o
+# Vong 113 — Tap-to-move di nhanh gap doi (kiem live V108 29/11:
+# "tap nhieu o cham": 0.15s/o xuyen map 12x9 mat ~2.9s).
+# Buoc tay (WASD/D-pad/giu phim) giu 0.15s/o nhu cu.
+const AUTO_MOVE_TIME := 0.08  # giay / o khi di theo dich tap
 
 var tile := Vector2i(4, 5)
 var iso_map: IsoMap = null
@@ -19,6 +24,7 @@ var _moving := false
 var _from := Vector2.ZERO
 var _to := Vector2.ZERO
 var _t := 0.0
+var _step_time := MOVE_TIME  # Vong 113: toc do cua buoc dang chay (tay 0.15 / tap 0.08).
 var _auto_target := Vector2i(-1, -1)
 # Vong 14 — Duong BFS con lai toi _auto_target (khong gom o hien
 # tai, gom dich). Truoc day _step_toward_auto chi thu 2 huong
@@ -81,7 +87,14 @@ func set_auto_target(t: Vector2i) -> void:
 ## NPC/tuong). Tra danh sach buoc (khong gom `from`, gom `to`);
 ## rong = khong toi duoc (vd dich bi vay kin) hoac da o dich.
 ## Luoi 12x9 nen BFS re — chay moi lan dat dich / tinh lai duong.
-func _find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+## Vong 113 — Cua (door) KHONG nam tren duong di mac dinh: buoc
+## len o cua la chuyen map ngay (Main._on_player_moved_to) nen
+## tap 1 dich xa ma duong ngan nhat xuyen cua se doi map giua
+## chung (luu y live V108 29/11). Chi khi dich CHINH LA o cua
+## thi duong moi di qua cua (nguoi choi co y sang khu khac).
+## `allow_doors = true` chi dung cho path_needs_door() de biet
+## dich co toi duoc neu chap nhan xuyen cua hay khong.
+func _find_path(from: Vector2i, to: Vector2i, allow_doors: bool = false) -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
 	if from == to or iso_map == null or not iso_map.is_walkable(to):
 		return path
@@ -94,6 +107,8 @@ func _find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 				var n: Vector2i = c + d
 				if prev.has(n) or not iso_map.is_walkable(n):
 					continue
+				if not allow_doors and n != to and _is_door(n):
+					continue
 				prev[n] = c
 				if n == to:
 					var cur := n
@@ -104,6 +119,21 @@ func _find_path(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 				nxt.append(n)
 		frontier = nxt
 	return path
+
+## O nay co phai cua chuyen map khong (event kind "door").
+func _is_door(t: Vector2i) -> bool:
+	if iso_map == null:
+		return false
+	var ev := iso_map.event_at(t)
+	return not ev.is_empty() and String(ev.get("kind", "")) == "door"
+
+## Dich co toi duoc CHI KHI di qua cua khong (duong tranh cua
+## rong nhung duong xuyen cua co). Main dung de bao nguoi choi
+## thay vi de nhan vat dung yen im lang.
+func path_needs_door(t: Vector2i) -> bool:
+	if tile == t or not _auto_path.is_empty():
+		return false
+	return not _find_path(tile, t, true).is_empty()
 
 ## Xoa ca dich tu dong lan duong BFS (phim/D-pad bam tay thi huy
 ## tap-to-move — truoc day chi xoa _auto_target, duong cu van
@@ -167,7 +197,7 @@ func release_dir(d: Vector2i) -> void:
 func clear_held_dirs() -> void:
 	_held_dirs.clear()
 
-func _try_step(dir: Vector2i) -> bool:
+func _try_step(dir: Vector2i, p_auto: bool = false) -> bool:
 	var nt := tile + dir
 	if iso_map == null or not iso_map.is_walkable(nt):
 		return false
@@ -175,6 +205,7 @@ func _try_step(dir: Vector2i) -> bool:
 	_from = position
 	_to = iso_map.tile_center(nt)
 	_t = 0.0
+	_step_time = AUTO_MOVE_TIME if p_auto else MOVE_TIME
 	_moving = true
 	if _sprite != null:
 		_sprite.moving = true
@@ -186,7 +217,7 @@ func _try_step(dir: Vector2i) -> bool:
 
 func _process(delta: float) -> void:
 	if _moving:
-		_t += delta / MOVE_TIME
+		_t += delta / _step_time
 		if _t >= 1.0:
 			_t = 1.0
 			_moving = false
@@ -255,10 +286,10 @@ func _step_toward_auto() -> void:
 			_clear_auto()
 			return
 	var next_tile: Vector2i = _auto_path[0]
-	if not _try_step(next_tile - tile):
+	if not _try_step(next_tile - tile, true):
 		# Buoc ke bi chan dot ngot: tinh lai 1 lan roi moi bo.
 		_auto_path = _find_path(tile, _auto_target)
-		if _auto_path.is_empty() or not _try_step(_auto_path[0] - tile):
+		if _auto_path.is_empty() or not _try_step(_auto_path[0] - tile, true):
 			_clear_auto()
 			return
 	_auto_path.pop_front()

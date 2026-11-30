@@ -740,9 +740,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var clamped := Vector2i(clampi(tile.x, 0, 11), clampi(tile.y, 0, 8))
 		var wt_out := _nearest_walkable(clamped)
 		if wt_out != Vector2i(-1, -1):
-			_last_input = "chạm (%d,%d)" % [wt_out.x, wt_out.y]
-			player.set_auto_target(wt_out)
-			_update_dbg()
+			_tap_to(wt_out)
 		else:
 			show_toast("Chỗ đó không đi được.")
 		return
@@ -756,11 +754,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		# cham anh xa toi o bien bi chan).
 		var wt := _nearest_walkable(tile)
 		if wt != Vector2i(-1, -1):
-			_last_input = "chạm (%d,%d)" % [wt.x, wt.y]
-			player.set_auto_target(wt)
-			_update_dbg()
+			_tap_to(wt)
 		else:
 			show_toast("Chỗ đó không đi được.")
+
+## Vong 113 — Tap-to-move: dat dich + bao khi chi di qua cua moi
+## toi duoc (BFS tranh cua — xem player.gd _find_path). Khong co
+## duong tranh cua thi nhan vat dung yen; toast noi ro ly do
+## thay vi im lang (tien le: cham ngoai hinh thoi, vong 14).
+func _tap_to(wt: Vector2i) -> void:
+	_last_input = "chạm (%d,%d)" % [wt.x, wt.y]
+	player.set_auto_target(wt)
+	if player.path_needs_door(wt):
+		show_toast("Đi qua cửa mới tới được — chạm vào cửa để sang khu khác.")
+	_update_dbg()
 
 ## Tim o di duoc gan nhat tu t (BFS tren luoi 12x9) — dung cho
 ## tap-to-move khi diem cham roi vao o bi chan (tuong/mat tien).
